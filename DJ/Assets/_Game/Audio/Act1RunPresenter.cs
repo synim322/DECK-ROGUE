@@ -1,4 +1,5 @@
 using System.Globalization;
+using DeckRogue.Core;
 using DeckRogue.Core.Run;
 using UnityEngine;
 using UnityEngine.UI;
@@ -197,19 +198,19 @@ namespace DeckRogue.Audio
             if (!on)
                 return;
 
-            string club = string.IsNullOrEmpty(readout.ClubId) ? "—" : readout.ClubId;
+            string club = string.IsNullOrEmpty(readout.ClubId) ? "—" : CampaignCatalog.DisplayName(readout.ClubId);
             if (readout.IsBoss)
-                club += " · boss";
+                club += Locale.Pick(" · boss", " · босс");
             Assign(_clubIdLabel, club);
             Assign(_phaseLabel, PhaseLabel(readout.Phase));
-            Assign(_hypeLabel, "Hype " + Round(readout.Hype) + " / " + Round(readout.TargetHype));
-            Assign(_cueReadyLabel, readout.CueReady ? "CUE READY" : "cue —");
-            Assign(_lastScoreLabel, string.IsNullOrEmpty(readout.LastScoreKind) ? "" : readout.LastScoreKind);
+            Assign(_hypeLabel, Locale.Pick("Hype ", "Хайп ") + Round(readout.Hype) + " / " + Round(readout.TargetHype));
+            Assign(_cueReadyLabel, readout.CueReady ? Locale.Pick("CUE READY", "КЬЮ ГОТОВ") : Locale.Pick("cue —", "кью —"));
+            Assign(_lastScoreLabel, UiSpeech.Score(readout.LastScoreKind));
             if (_showDebug)
             {
                 Assign(_debugLabel,
-                    "club " + (readout.ClubIndex + 1).ToString(CultureInfo.InvariantCulture)
-                    + " · crate " + readout.CrateCount.ToString(CultureInfo.InvariantCulture) + "/8");
+                    Locale.Pick("club ", "клуб ") + (readout.ClubIndex + 1).ToString(CultureInfo.InvariantCulture)
+                    + Locale.Pick(" · crate ", " · ящик ") + readout.CrateCount.ToString(CultureInfo.InvariantCulture) + "/8");
             }
         }
 
@@ -218,15 +219,15 @@ namespace DeckRogue.Audio
             switch (phase)
             {
                 case RunPhase.PreClub:
-                    return "Pre-club";
+                    return Locale.Pick("Pre-club", "До клуба");
                 case RunPhase.Performing:
-                    return "Set live";
+                    return Locale.Pick("Set live", "Сет в эфире");
                 case RunPhase.Result:
-                    return "Set result";
+                    return Locale.Pick("Set result", "Итог сета");
                 case RunPhase.Reward:
-                    return "Reward";
+                    return Locale.Pick("Reward", "Награда");
                 case RunPhase.FinalResult:
-                    return "Act finale";
+                    return Locale.Pick("Act finale", "Финал акта");
                 default:
                     return phase.ToString();
             }

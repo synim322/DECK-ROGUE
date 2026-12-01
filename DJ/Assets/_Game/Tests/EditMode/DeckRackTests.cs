@@ -33,5 +33,20 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual("deck-is-active", reason);
             Assert.AreSame(library.Tracks[0], rack.Loaded(DeckId.A));
         }
+
+        [Test]
+        public void Clear_DropsBothRecords()
+        {
+            var rack = new DeckRack();
+            TrackLibrary library = TrackLibrary.CreateMvp();
+            string reason;
+            rack.TryLoad(DeckId.A, library.Tracks[0], false, out reason);
+            rack.TryLoad(DeckId.B, library.Tracks[1], false, out reason);
+
+            rack.Clear();
+
+            Assert.IsNull(rack.Loaded(DeckId.A));
+            Assert.IsNull(rack.Loaded(DeckId.B));
+        }
     }
 }

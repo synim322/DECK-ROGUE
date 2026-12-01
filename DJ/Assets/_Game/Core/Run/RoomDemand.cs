@@ -29,6 +29,7 @@ namespace DeckRogue.Core.Run
         private const string BrokenTechno = "Broken Techno";
         private const string Electro = "Electro";
         private const string GlassTechno = "Glass Techno";
+        private static readonly string[] EmptyGenres = new string[0];
 
         public int Heat { get; }
 
@@ -91,6 +92,54 @@ namespace DeckRogue.Core.Run
                 return genre == Industrial || genre == DeepHouse || genre == GlassTechno || genre == Electro || genre == BassTech;
 
             return false;
+        }
+
+        /// <summary>
+        /// Taste strings <see cref="GenreFits"/> already accepts, in a stable order.
+        /// Empty when the club is unknown. Does not add Tech House and does not retune which genres fit.
+        /// </summary>
+        public static string[] Genres(string clubId)
+        {
+            if (string.IsNullOrEmpty(clubId))
+                return EmptyGenres;
+
+            if (clubId == Act1ClubIds.NeonBasement)
+                return new[] { House, DeepHouse, ElectroHouse, AcidHouse };
+
+            if (clubId == Act1ClubIds.WarehousePulse)
+                return new[] { WarehouseTechno, DubTechno };
+
+            if (clubId == Act1ClubIds.BassFactory)
+                return new[] { BassTech };
+
+            if (clubId == Act1ClubIds.TheSignal)
+                return new[] { WarehouseTechno, DubTechno, BassTech, Industrial };
+
+            if (clubId == CampaignClubIds.DreamLounge)
+                return new[] { DeepHouse };
+
+            if (clubId == CampaignClubIds.RaveDistrict)
+                return new[] { BrokenTechno, BassTech };
+
+            if (clubId == CampaignClubIds.ChromePier)
+                return new[] { Electro, ElectroHouse };
+
+            if (clubId == CampaignClubIds.TheStaticThrone)
+                return new[] { Industrial, Electro };
+
+            if (clubId == CampaignClubIds.GlassCathedral)
+                return new[] { GlassTechno, DeepHouse };
+
+            if (clubId == CampaignClubIds.NightExchange)
+                return new[] { Electro, AcidHouse };
+
+            if (clubId == CampaignClubIds.RoofRelay)
+                return new[] { Industrial, DubTechno };
+
+            if (clubId == CampaignClubIds.FinalFestival)
+                return new[] { Industrial, DeepHouse, GlassTechno, Electro, BassTech };
+
+            return EmptyGenres;
         }
 
         /// <summary>

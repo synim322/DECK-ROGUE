@@ -88,6 +88,7 @@ namespace DeckRogue.Core.Run
         public const string ReasonAct1Clear = "act1_clear";
         public const string ReasonTimeout = "timeout";
         public const string ReasonHypeFloor = "hype_floor";
+        public const string ReasonMixBroken = "mix_broken";
         public const string ReasonWarehouseRule = "warehouse_rule";
         public const string ReasonBassRule = "bass_rule";
         public const string ReasonSignalLock = "signal_lock";
@@ -148,6 +149,10 @@ namespace DeckRogue.Core.Run
         private double _elapsed;
         private double _lastAudioTime;
         private bool _anchored;
+        private double _startHold;
+        private bool _startHoldDeferred;
+        private bool _haveDominant;
+        private int _dominantSide;
 
         private int _cleanCount;
         private int _anyCleans;
@@ -274,7 +279,10 @@ namespace DeckRogue.Core.Run
                     _judge.Observe(snapshot, _applied);
                 }
                 else
+                {
                     Score(snapshot);
+                    NoteDominant(snapshot);
+                }
                 CheckPhaseLock();
                 CloseIfNeeded();
                 return;
@@ -290,31 +298,26 @@ namespace DeckRogue.Core.Run
                 return;
             }
 
-            _elapsed += snapshot.AudioTime - _lastAudioTime;
+            double delta = snapshot.AudioTime - _lastAudioTime;
+            _elapsed += delta;
             _lastAudioTime = snapshot.AudioTime;
             Score(snapshot);
+            bool deckChanged = NoteDominant(snapshot);
+            ApplyStartHold(delta, deckChanged, snapshot);
             CheckPhaseLock();
             CloseIfNeeded();
         }
 
         /// <summary>
-        /// Ordinary win: Result → Reward and rolls this act's slot.
-        /// Signal / Static Throne win: opens the next club. The boss track is already granted.
+        /// Won club that still has a night ahead: Result → Reward and a track offer.
+        /// Signal and Throne already granted their record; the offer is the pick before the day.
+        /// The last club never reaches Result, so Festival does not roll a card.
         /// </summary>
         public void Continue()
         {
             if (_phase != RunPhase.Result || _outcome != SetOutcome.Win)
                 return;
-
-            if (ContinuesAfterBoss(_club.Id))
-            {
-                if (_clubIndex >= _route.Length - 1)
-                    return;
-                OpenClub(_clubIndex + 1, keepReputation: true);
-                return;
-            }
-
-            if (_club.IsBoss)
+            if (_clubIndex >= _route.Length - 1)
                 return;
 
             _phase = RunPhase.Reward;
@@ -605,6 +608,10 @@ namespace DeckRogue.Core.Run
 
         private void ClearClubCounters()
         {
+            _startHold = 0d;
+            _startHoldDeferred = false;
+            _haveDominant = false;
+            _dominantSide = -1;
             _cleanCount = 0;
             _anyCleans = 0;
             _dialectCleans = 0;
@@ -680,6 +687,80 @@ namespace DeckRogue.Core.Run
             }
         }
 
+        /// <summary>
+        /// After Observe. A phrase of silence while the arc is still in
+        /// <see cref="SetArcPhase.Start"/>, with time left, ends the night.
+        /// A deck that is actually heard is a mix in progress: it does not die
+        /// for staying in Start. A dominant-deck change is still Start until the
+        /// next sample, so that one silent sample is deferred.
+        /// </summary>
+        private void ApplyStartHold(double delta, bool deckChanged, MixSnapshot snapshot)
+        {
+            if (_judge.Phase != SetArcPhase.Start || Heard(snapshot))
+            {
+                _startHold = 0d;
+                _startHoldDeferred = false;
+            }
+            else
+                _startHold += delta;
+
+            if (_phase != RunPhase.Performing || _judge.IsLost)
+                return;
+            if (_judge.Phase != SetArcPhase.Start)
+                return;
+            if (_startHold + 1e-9d < _clock.PhraseDuration)
+            {
+                _startHoldDeferred = false;
+                return;
+            }
+            if (_elapsed + 1e-9d >= _clubDuration)
+                return;
+            if (deckChanged && !_startHoldDeferred)
+            {
+                _startHoldDeferred = true;
+                return;
+            }
+
+            Finish(SetOutcome.Lose, ReasonMixBroken, RunPhase.FinalResult);
+        }
+
+        /// <summary>
+        /// Same dominant-deck line as <see cref="SetArc"/>. Returns whether this sample
+        /// moved from one dominant deck to the other.
+        /// </summary>
+        private bool NoteDominant(MixSnapshot snapshot)
+        {
+            int side = DominantSide(snapshot);
+            bool changed = _haveDominant && side >= 0 && _dominantSide >= 0 && side != _dominantSide;
+            if (side >= 0)
+            {
+                _dominantSide = side;
+                _haveDominant = true;
+            }
+
+            return changed;
+        }
+
+        /// <summary>Same audible line as the arc's rise. An empty platter is not a mix.</summary>
+        private static bool Heard(MixSnapshot snapshot)
+        {
+            return (snapshot.DeckAPlaying && snapshot.GainA >= DeckActionDetector.AudibleGain)
+                || (snapshot.DeckBPlaying && snapshot.GainB >= DeckActionDetector.AudibleGain);
+        }
+
+        private static int DominantSide(MixSnapshot snapshot)
+        {
+            if (snapshot.DeckAPlaying
+                && snapshot.GainA >= TransitionEvaluator.DominantGain
+                && snapshot.GainB <= DeckActionDetector.AudibleGain)
+                return 0;
+            if (snapshot.DeckBPlaying
+                && snapshot.GainB >= TransitionEvaluator.DominantGain
+                && snapshot.GainA <= DeckActionDetector.AudibleGain)
+                return 1;
+            return -1;
+        }
+
         private void CheckPhaseLock()
         {
             double threshold;
@@ -736,17 +817,21 @@ namespace DeckRogue.Core.Run
                 return;
             }
 
-            string specialFail;
-            if (!PassesSpecial(out specialFail))
+            // Ordinary clubs win on the Hype number. Bosses still have to pass their rule and be heard.
+            if (_club.IsBoss)
             {
-                Finish(SetOutcome.Lose, specialFail, RunPhase.FinalResult);
-                return;
-            }
+                string specialFail;
+                if (!PassesSpecial(out specialFail))
+                {
+                    Finish(SetOutcome.Lose, specialFail, RunPhase.FinalResult);
+                    return;
+                }
 
-            if (!RoomDemand.HeardEnough(_clubIndex, _dialectCleans, _anyCleans))
-            {
-                Finish(SetOutcome.Lose, ReasonRoomUnanswered, RunPhase.FinalResult);
-                return;
+                if (!RoomDemand.HeardEnough(_clubIndex, _dialectCleans, _anyCleans))
+                {
+                    Finish(SetOutcome.Lose, ReasonRoomUnanswered, RunPhase.FinalResult);
+                    return;
+                }
             }
 
             if (_club.Id == CampaignClubIds.FinalFestival)
@@ -778,11 +863,6 @@ namespace DeckRogue.Core.Run
             _chosenTrack = drop;
         }
 
-        private static bool ContinuesAfterBoss(string clubId)
-        {
-            return clubId == Act1ClubIds.TheSignal
-                || clubId == CampaignClubIds.TheStaticThrone;
-        }
 
         private bool PassesSpecial(out string failReason)
         {

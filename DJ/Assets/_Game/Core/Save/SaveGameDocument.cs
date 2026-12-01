@@ -54,14 +54,26 @@ namespace DeckRogue.Core.Save
         /// </summary>
         public bool HubUnlocked { get; set; }
 
-        /// <summary>True after a completed walk until the next settled night.</summary>
+        /// <summary>True after a completed or failed walk until the next settled night.</summary>
         public bool WalkUsedThisDay { get; set; }
+
+        /// <summary>
+        /// Alley length. Starts at 1. A finished walk raises it by one, up to 30.
+        /// Stored values below 1 are read as 1.
+        /// </summary>
+        public int WalkLevel { get; set; }
 
         /// <summary>Run id already settled. The same id does not advance <see cref="HubDay"/>.</summary>
         public string SettledRunId { get; set; }
 
         /// <summary>Gig payout keys <c>gig:{runId}:{setIndex}</c>. A repeat pays nothing.</summary>
         public List<string> ClaimedGigKeys { get; set; }
+
+        /// <summary>
+        /// True after the player saves from pause or leaves a won club for the basement.
+        /// Autosave of the open night does not set this. A player build with this false boots at zero progress.
+        /// </summary>
+        public bool PlayerSaved { get; set; }
 
         public static SaveGameDocument CreateDefault()
         {
@@ -81,8 +93,10 @@ namespace DeckRogue.Core.Save
                 HubDay = 0,
                 HubUnlocked = false,
                 WalkUsedThisDay = false,
+                WalkLevel = 1,
                 SettledRunId = "",
-                ClaimedGigKeys = new List<string>()
+                ClaimedGigKeys = new List<string>(),
+                PlayerSaved = false
             };
         }
 
@@ -132,6 +146,22 @@ namespace DeckRogue.Core.Save
             {
                 CopyMeta(loaded, result);
             }
+
+            // v5 already had the old skippable coach marked done. The booth lesson
+            // that cannot be skipped opens once for those saves.
+            if (loaded.SchemaVersion < 6 && result.Settings != null)
+                result.Settings.BoothCoachCompleted = false;
+
+            // v7: campaign intro is once per install. A missing bool stays false
+            // until here, so a brand-new document still shows it. A save that
+            // already belongs to someone who has played skips the intro.
+            // HubUnlocked is read after CopyMeta, so a door opened by coins,
+            // a gig key, or HubDay counts. Coins, decks, checkpoint, and
+            // trophies stay as copied above.
+            if (loaded.SchemaVersion < 7
+                && loaded.Settings != null
+                && (HasPlayed(loaded) || HasPlayed(result)))
+                result.Settings.CampaignIntroSeen = true;
 
             result.SchemaVersion = SaveSchema.CurrentVersion;
             result.Settings.Normalize();
@@ -217,6 +247,7 @@ namespace DeckRogue.Core.Save
 
             result.HubDay = loaded.HubDay < 0 ? 0 : loaded.HubDay;
             result.WalkUsedThisDay = loaded.WalkUsedThisDay;
+            result.WalkLevel = loaded.WalkLevel < 1 ? 1 : loaded.WalkLevel;
             result.SettledRunId = loaded.SettledRunId ?? "";
 
             if (loaded.ClaimedGigKeys != null)
@@ -226,6 +257,18 @@ namespace DeckRogue.Core.Save
             result.HubUnlocked = loaded.HubUnlocked;
             if (!result.HubUnlocked && HasPriorHubEarnings(result))
                 result.HubUnlocked = true;
+
+            result.PlayerSaved = loaded.PlayerSaved;
+        }
+
+        /// <summary>
+        /// True when this blob is already a played night, not a blank install.
+        /// </summary>
+        private static bool HasPlayed(SaveGameDocument loaded)
+        {
+            if (loaded.HubUnlocked || loaded.PlayerSaved || loaded.HasResumableCheckpoint)
+                return true;
+            return loaded.MetaCoins > 0 || loaded.HubDay > 0 || loaded.BestReputation > 0;
         }
 
         private static bool HasPriorHubEarnings(SaveGameDocument document)

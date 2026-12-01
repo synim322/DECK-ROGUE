@@ -1,6 +1,9 @@
 using System;
 using DeckRogue.Core.Audio;
 using UnityEngine;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using System.Runtime.InteropServices;
+#endif
 
 namespace DeckRogue.Audio
 {
@@ -15,7 +18,8 @@ namespace DeckRogue.Audio
     /// <summary>
     /// Two decks, three stems each. Starts with <see cref="AudioSource.PlayScheduled"/>
     /// on <see cref="AudioSettings.dspTime"/> so the stems share one sample clock.
-    /// Perc/Music trims are stem gains; Filter uses <see cref="AudioLowPassFilter"/> on native.
+    /// Perc/Music trims are stem gains. Web uses a BiquadFilterNode spliced into Unity's
+    /// channel; native keeps <see cref="AudioLowPassFilter"/>.
     /// </summary>
     public sealed class NativeUnityAudioBackend : IDisposable
     {
@@ -24,11 +28,6 @@ namespace DeckRogue.Audio
         // Open = essentially flat; closed = deep low-pass. Exponential Hz map.
         public const float FilterCutoffOpenHz = 22000f;
         public const float FilterCutoffClosedHz = 180f;
-
-        // ADR-003 / DJ-008: Unity Web AudioMixer is volume-only; AudioLowPassFilter is not a
-        // reliable cross-platform DSP path there. This backend implements native low-pass for
-        // Windows/Android. Web must use BiquadFilterNode (or pre-rendered stems) before filter
-        // UI ships — do not expose a silent knob on Web.
 
         private readonly GameObject _root;
         private readonly AudioSource[,] _sources = new AudioSource[2, 3];
@@ -40,6 +39,8 @@ namespace DeckRogue.Audio
         private readonly float[,] _stemTarget = new float[2, 3];
         private readonly float[,] _applied = new float[2, 3];
         private readonly float[] _filterAmount = new float[2];
+        private readonly float[] _filterCutoff = new float[2];
+        private readonly float[] _filterQ = new float[2];
         private readonly float[] _stopFade = new float[2];
         private double _lastDsp;
 
@@ -52,11 +53,16 @@ namespace DeckRogue.Audio
                 _deckTarget[deck] = deck == 0 ? 1f : 0f;
                 _stopFade[deck] = 1f;
                 _filterAmount[deck] = 0f;
+                _filterCutoff[deck] = CutoffHz(0f);
+                _filterQ[deck] = ResonanceQ(0f);
                 for (int stem = 0; stem < 3; stem++)
                 {
                     _stemTarget[deck, stem] = 1f;
                     var child = new GameObject(((DeckId)deck) + "_" + ((StemId)stem));
                     child.transform.SetParent(_root.transform, false);
+#if UNITY_WEBGL && !UNITY_EDITOR
+                    DeckRogue_BeginChannel(deck, stem);
+#endif
                     AudioSource source = child.AddComponent<AudioSource>();
                     source.playOnAwake = false;
                     source.loop = true;
@@ -68,8 +74,11 @@ namespace DeckRogue.Audio
 
                     AudioLowPassFilter filter = child.AddComponent<AudioLowPassFilter>();
                     filter.cutoffFrequency = FilterCutoffOpenHz;
-                    filter.lowpassResonanceQ = 1f;
+                    filter.lowpassResonanceQ = ResonanceQ(0f);
                     _filters[deck, stem] = filter;
+#if UNITY_WEBGL && !UNITY_EDITOR
+                    DeckRogue_CaptureChannel();
+#endif
                 }
             }
         }
@@ -130,16 +139,15 @@ namespace DeckRogue.Audio
         }
 
         /// <summary>
-        /// 0 = open (no audible low-pass), 1 = fully filtered. Applied to all stems on the deck.
-        /// Alias: SetLowPass. Web must use Biquad before shipping filter UI there.
+        /// 0 = open (no audible low-pass), 1 = fully filtered. One cutoff for every stem on that deck.
         /// </summary>
         public void SetFilterAmount(DeckId deck, float amount)
         {
             int index = (int)deck;
             _filterAmount[index] = Mathf.Clamp01(amount);
-            float cutoff = CutoffHz(_filterAmount[index]);
-            for (int stem = 0; stem < 3; stem++)
-                _filters[index, stem].cutoffFrequency = cutoff;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            PushWebFilter(index);
+#endif
         }
 
         public void SetLowPass(DeckId deck, float closedness)
@@ -185,12 +193,40 @@ namespace DeckRogue.Audio
             _stopping[index] = true;
         }
 
+        /// <summary>Silence the deck immediately and drop its clips. Used when a level ends.</summary>
+        public void CutNow(DeckId deck)
+        {
+            int index = (int)deck;
+            FinishStop(index);
+            _filterAmount[index] = 0f;
+            _filterCutoff[index] = FilterCutoffOpenHz;
+            _filterQ[index] = ResonanceQ(0f);
+            for (int stem = 0; stem < 3; stem++)
+            {
+                _stemTarget[index, stem] = 1f;
+                AudioSource source = _sources[index, stem];
+                source.clip = null;
+                AudioLowPassFilter filter = _filters[index, stem];
+                filter.cutoffFrequency = FilterCutoffOpenHz;
+                filter.lowpassResonanceQ = ResonanceQ(0f);
+            }
+#if UNITY_WEBGL && !UNITY_EDITOR
+            PushWebFilter(index);
+#endif
+        }
+
         public void Tick()
         {
             double now = AudioSettings.dspTime;
             float dt = (float)Math.Max(0d, now - _lastDsp);
             _lastDsp = now;
             float step = GainRampSeconds <= 0f ? 1f : Mathf.Clamp01(dt / GainRampSeconds);
+#if !(UNITY_WEBGL && !UNITY_EDITOR)
+            // Same 20 ms time constant as BiquadFilterNode.setTargetAtTime. Do not run this on web.
+            float filterBlend = GainRampSeconds <= 0f
+                ? 1f
+                : (float)(1d - Math.Exp(-dt / GainRampSeconds));
+#endif
 
             for (int deck = 0; deck < 2; deck++)
             {
@@ -203,6 +239,10 @@ namespace DeckRogue.Audio
                     _applied[deck, stem] = Mathf.MoveTowards(_applied[deck, stem], target, step);
                     _sources[deck, stem].volume = _applied[deck, stem];
                 }
+
+#if !(UNITY_WEBGL && !UNITY_EDITOR)
+                SmoothDeckFilter(deck, filterBlend);
+#endif
 
                 if (_stopping[deck] && _stopFade[deck] <= 0.001f)
                     FinishStop(deck);
@@ -221,6 +261,56 @@ namespace DeckRogue.Audio
             // Exponential: amount 0 → open, amount 1 → closed.
             return FilterCutoffClosedHz * Mathf.Pow(FilterCutoffOpenHz / FilterCutoffClosedHz, 1f - t);
         }
+
+        /// <summary>
+        /// DJ low-pass resonance. 1 at the ends, 2.4 at mid-sweep. Unity clamps Q below 1.
+        /// </summary>
+        public static float ResonanceQ(float amount01)
+        {
+            float t = Mathf.Clamp01(amount01);
+            float bell = 4f * t * (1f - t);
+            return 1f + bell * 1.4f;
+        }
+
+#if !(UNITY_WEBGL && !UNITY_EDITOR)
+        private void SmoothDeckFilter(int deck, float blend)
+        {
+            float targetHz = CutoffHz(_filterAmount[deck]);
+            float targetQ = ResonanceQ(_filterAmount[deck]);
+            if (_filterCutoff[deck] == targetHz && _filterQ[deck] == targetQ)
+                return;
+
+            _filterCutoff[deck] += (targetHz - _filterCutoff[deck]) * blend;
+            _filterQ[deck] += (targetQ - _filterQ[deck]) * blend;
+            if (Mathf.Abs(_filterCutoff[deck] - targetHz) < 0.5f)
+                _filterCutoff[deck] = targetHz;
+            if (Mathf.Abs(_filterQ[deck] - targetQ) < 0.0005f)
+                _filterQ[deck] = targetQ;
+
+            for (int stem = 0; stem < 3; stem++)
+            {
+                AudioLowPassFilter filter = _filters[deck, stem];
+                filter.cutoffFrequency = _filterCutoff[deck];
+                filter.lowpassResonanceQ = _filterQ[deck];
+            }
+        }
+#endif
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        private void PushWebFilter(int index)
+        {
+            DeckRogue_SetDeckFilter(index, CutoffHz(_filterAmount[index]), ResonanceQ(_filterAmount[index]));
+        }
+
+        [DllImport("__Internal")]
+        private static extern void DeckRogue_BeginChannel(int deck, int stem);
+
+        [DllImport("__Internal")]
+        private static extern void DeckRogue_CaptureChannel();
+
+        [DllImport("__Internal")]
+        private static extern void DeckRogue_SetDeckFilter(int deck, float cutoffHz, float q);
+#endif
 
         private void FinishStop(int deck)
         {

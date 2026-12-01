@@ -1,4 +1,6 @@
 using System;
+using DeckRogue.Client;
+using DeckRogue.Core;
 using DeckRogue.Core.Audio;
 using DeckRogue.Core.Meta;
 using DeckRogue.Core.Run;
@@ -98,8 +100,26 @@ namespace DeckRogue.Audio
         /// </summary>
         public string DominantTrackId;
 
+        /// <summary>
+        /// Set-arc headcount while Performing: 1, 3, 6, 15, or 21.
+        /// 0 means the night is not in a set, so the hall keeps the cheer population.
+        /// </summary>
+        public int CrowdHeads;
+
+        /// <summary>Low end of the louder deck is still audible.</summary>
+        public bool DominantBassHeard;
+
+        /// <summary>0..1, how much aisle the winning side holds.</summary>
+        public float AisleOccupancy;
+
+        /// <summary>Both audible lows above 0.45.</summary>
+        public bool BassClash;
+
         /// <summary>Crate header, e.g. CRATE.</summary>
         public string CrateLabel;
+
+        /// <summary>The record list loads onto deck B. False means deck A.</summary>
+        public bool CrateLoadsB;
 
         /// <summary>Up to <see cref="RunCrate.Cap"/> short names, pipe-separated (`Neon|Bass|…`).</summary>
         public string CrateSlots;
@@ -133,36 +153,54 @@ namespace DeckRogue.Audio
         public static string Title(string id)
         {
             if (id == UpgradeId.AutoBass)
-                return "Auto-bass";
+                return Locale.Pick("Auto-bass", "Автобас");
             if (id == UpgradeId.Riser)
-                return "Riser";
+                return Locale.Pick("Riser", "Подъём");
             if (id == UpgradeId.HardCut)
-                return "Hard cut";
+                return Locale.Pick("Hard cut", "Жёсткий срез");
             return TrackTitle(id);
         }
 
         public static string Blurb(string id)
         {
             if (id == UpgradeId.AutoBass)
-                return "quiet bass on the other deck ducks automatically";
+                return Locale.Pick(
+                    "quiet bass on the other deck ducks automatically",
+                    "тихий бас на другой деке сам пригибается");
             if (id == UpgradeId.Riser)
-                return "the floor builds tension before a drop";
+                return Locale.Pick(
+                    "the floor builds tension before a drop",
+                    "пол копится перед дропом");
             if (id == UpgradeId.HardCut)
-                return "sharp cuts read cleaner";
+                return Locale.Pick(
+                    "sharp cuts read cleaner",
+                    "резкие срезы читаются чище");
             if (TrackAura.IsSpecial(id))
                 return TrackAura.CardBody(id);
             if (id == "track_voltage_alley")
-                return "Acid house. The floor flashes when this deck is loudest.";
+                return Locale.Pick(
+                    "Acid house. The floor flashes when this deck is loudest.",
+                    "Эйсид-хаус. Пол вспыхивает, когда эта дека громче всех.");
             if (id == "track_mutabor_pulse")
-                return "Warehouse line. The room rolls if you keep this one up front.";
+                return Locale.Pick(
+                    "Warehouse line. The room rolls if you keep this one up front.",
+                    "Складская линия. Зал катит, если она впереди.");
             if (id == "track_foundry_drop")
-                return "Bass tech. A clean low end drops the whole floor.";
+                return Locale.Pick(
+                    "Bass tech. A clean low end drops the whole floor.",
+                    "Бас-тех. Чистый низ роняет весь пол.");
             if (id == "track_afterglow_key")
-                return "Deep house. Warm hands up when it leads the mix.";
+                return Locale.Pick(
+                    "Deep house. Warm hands up when it leads the mix.",
+                    "Дип-хаус. Тёплые руки вверх, когда она ведёт микс.");
             if (id == "track_mirror_shunt")
-                return "Bright electro. The lights prism when it takes the fader.";
+                return Locale.Pick(
+                    "Bright electro. The lights prism when it takes the fader.",
+                    "Яркое электро. Свет призмой, когда она берёт фейдер.");
             if (!string.IsNullOrEmpty(id) && id.StartsWith("track_"))
-                return "The floor answers when this record is the loudest deck.";
+                return Locale.Pick(
+                    "The floor answers when this record is the loudest deck.",
+                    "Пол отвечает, когда эта пластинка — самая громкая дека.");
             return "";
         }
 
@@ -247,6 +285,8 @@ namespace DeckRogue.Audio
         private readonly RectTransform _secondaryRunButtonRect;
         private Action _secondaryRunAction;
         private Action _pauseAction;
+        private Action _cueAction;
+        private Action _hardCutAction;
         private readonly Action _runAction;
         private readonly GameObject _pauseButton;
         private readonly RectTransform _pauseButtonRect;
@@ -288,6 +328,11 @@ namespace DeckRogue.Audio
         private readonly RectTransform _stage;
         private readonly RectTransform _chromeBar;
         private readonly RectTransform _console;
+        private Image _consoleImage;
+        private Image _consoleHit;
+        private RectTransform _consoleHitRect;
+        private Text _consoleCaption;
+        private Action _consoleSelect;
         private readonly RectTransform _deckARoot;
         private readonly RectTransform _deckBRoot;
         private readonly RectTransform _runButtonRect;
@@ -297,6 +342,12 @@ namespace DeckRogue.Audio
         private readonly RectTransform _startBRect;
         private readonly RectTransform _bassBRect;
         private readonly RectTransform _filterARect;
+        private readonly RectTransform _percARect;
+        private readonly RectTransform _loopARect;
+        private readonly GameObject _cueButton;
+        private readonly RectTransform _cueButtonRect;
+        private readonly GameObject _cutButton;
+        private readonly RectTransform _cutButtonRect;
         private readonly RectTransform _feedbackRail;
         private readonly CanvasScaler _scaler;
         private readonly GameObject _act1Strip;
@@ -329,6 +380,14 @@ namespace DeckRogue.Audio
         private readonly Image _loopImageA;
         private readonly Image _loopImageB;
         private Action<int> _onCratePick;
+        private Action _focusA;
+        private Action _focusB;
+        private Image _deckACard;
+        private Image _deckBCard;
+        private Sprite _deckARest;
+        private Sprite _deckAArmed;
+        private Sprite _deckBRest;
+        private Sprite _deckBArmed;
         private bool _syncingMix;
 
         public BoothHud(
@@ -438,12 +497,19 @@ namespace DeckRogue.Audio
             Image chrome = ImageOf(ui, "ChromeBar", panel, Color.white, false);
             chrome.type = Image.Type.Sliced;
             _chromeBar = chrome.rectTransform;
-            _venue = Label(chrome.transform, "Venue", font, "Neon Basement", 22, Ink, TextAnchor.MiddleLeft, new Vector2(0.00f, 0f), new Vector2(0.16f, 1f));
-            _setLabel = Label(chrome.transform, "Set", font, "set 1/2", 20, Ink, TextAnchor.MiddleLeft, new Vector2(0.16f, 0f), new Vector2(0.28f, 1f));
-            _goal = Label(chrome.transform, "Goal", font, "Push Hype to the target", 22, Ink, TextAnchor.MiddleCenter, new Vector2(0.28f, 0f), new Vector2(0.56f, 1f));
+            _venue = Label(chrome.transform, "Venue", font, Locale.Pick("Neon Basement", "Неоновый подвал"), 22, Ink, TextAnchor.MiddleLeft, new Vector2(0.00f, 0f), new Vector2(0.16f, 1f));
+            _setLabel = Label(chrome.transform, "Set", font, Locale.Pick("set 1/2", "сет 1/2"), 20, Ink, TextAnchor.MiddleLeft, new Vector2(0.16f, 0f), new Vector2(0.28f, 1f));
+            _goal = Label(ui, "Goal", font, Locale.Pick("Push Hype to the target", "Добери хайп до цели"), 22, Ink, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
+            RectMask2D goalMask = _goal.GetComponent<RectMask2D>();
+            if (goalMask != null)
+                UnityEngine.Object.DestroyImmediate(goalMask);
+            _goal.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _goal.verticalOverflow = VerticalWrapMode.Overflow;
+            _goal.alignment = TextAnchor.MiddleCenter;
             _clock = Label(chrome.transform, "Clock", font, "—", 26, Ink, TextAnchor.MiddleRight, new Vector2(0.56f, 0f), new Vector2(0.76f, 1f));
             _score = Label(chrome.transform, "Hype", font, "", 30, Ink, TextAnchor.MiddleRight, new Vector2(0.76f, 0f), new Vector2(1f, 1f));
             StampOutline(_setLabel);
+            StampOutline(_goal);
             StampOutline(_clock);
             StampOutline(_score);
             _upgradeChip = ImageOf(chrome.transform, "UpgradeChip", panel, Color.white, false).gameObject;
@@ -463,12 +529,31 @@ namespace DeckRogue.Audio
             Image console = ImageOf(ui, "Console", panel, Color.white, false);
             console.type = Image.Type.Sliced;
             _console = console.rectTransform;
+            _consoleImage = console;
+            _consoleHit = ImageOf(ui, "ConsoleHit", solid, new Color(0.14f, 0.16f, 0.24f, 1f), true);
+            _consoleHitRect = _consoleHit.rectTransform;
+            var consoleButton = _consoleHit.gameObject.AddComponent<Button>();
+            consoleButton.targetGraphic = _consoleHit;
+            consoleButton.navigation = new Navigation { mode = Navigation.Mode.None };
+            consoleButton.onClick.AddListener(() =>
+            {
+                if (_consoleSelect != null)
+                    _consoleSelect();
+            });
+            _consoleCaption = Label(_consoleHit.transform, "Caption", font, Locale.Pick("CONSOLE", "ПУЛЬТ"), 16, Ink, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
 
             _beatColumn = new GameObject("BeatColumn").AddComponent<RectTransform>();
             _beatColumn.SetParent(ui, false);
             _position = BuildBeatGrid(_beatColumn, font, solid);
-            // Feedback rail in center column (≤1 line) — replaces ReplyBar.
-            _message = Label(ui, "FeedbackRail", font, "", 16, Ink, TextAnchor.MiddleCenter, new Vector2(0.40f, 0.125f), new Vector2(0.60f, 0.155f));
+            // Feedback rail: two lines in the center column, above the crossfader.
+            _message = Label(ui, "FeedbackRail", font, "", 16, Ink, TextAnchor.MiddleCenter, new Vector2(0.36f, 0.152f), new Vector2(0.64f, 0.222f));
+            _message.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _message.verticalOverflow = VerticalWrapMode.Overflow;
+            _message.alignment = TextAnchor.MiddleCenter;
+            _message.resizeTextForBestFit = false;
+            RectMask2D messageMask = _message.GetComponent<RectMask2D>();
+            if (messageMask != null)
+                UnityEngine.Object.DestroyImmediate(messageMask);
             _feedbackRail = _message.rectTransform;
             _queuedLoad = Label(ui, "QueuedLoad", font, "", 14, Warning, TextAnchor.MiddleCenter, new Vector2(0.40f, 0.110f), new Vector2(0.60f, 0.135f));
             _queuedLoad.gameObject.SetActive(false);
@@ -477,6 +562,19 @@ namespace DeckRogue.Audio
             BuildDeck(ui, font, solid, disc, DeckB, "B", true, new Vector2(0.635f, 0.026f), new Vector2(0.97f, 0.304f), startB, stopB, toggleBassB, cycleB, out _trackB, out _detailB, out _stateB, out _loopB, out _bassB, out _bassBImage, out _discB, out _discBMark, out _switchB, out _rimB, out _cueReadyBadgeB);
             _deckARoot = (RectTransform)ui.Find("DeckA");
             _deckBRoot = (RectTransform)ui.Find("DeckB");
+            _deckACard = _deckARoot != null ? _deckARoot.GetComponent<Image>() : null;
+            _deckBCard = _deckBRoot != null ? _deckBRoot.GetComponent<Image>() : null;
+            if (_deckACard != null)
+            {
+                _deckARest = _deckACard.sprite;
+                _deckAArmed = PanelSprite(Face, Color.Lerp(DeckA, Color.white, 0.72f));
+            }
+
+            if (_deckBCard != null)
+            {
+                _deckBRest = _deckBCard.sprite;
+                _deckBArmed = PanelSprite(Face, Color.Lerp(DeckB, Color.white, 0.72f));
+            }
             Transform padA = ui.Find("DeckA/Pad");
             Transform padB = ui.Find("DeckB/Pad");
             BuildDeckMix(padA, font, solid, DeckA, filterA, percA, musicA, lineA, toggleLoopA,
@@ -487,6 +585,8 @@ namespace DeckRogue.Audio
             _startBRect = padB != null ? padB.Find("StartTransport") as RectTransform : null;
             _bassBRect = _bassBImage != null ? _bassBImage.rectTransform : null;
             _filterARect = _filterA != null ? _filterA.transform as RectTransform : null;
+            _percARect = _percA != null ? _percA.transform as RectTransform : null;
+            _loopARect = _loopImageA != null ? _loopImageA.rectTransform : null;
             Image scrim = ImageOf(ui, "RewardScrim", solid, new Color(0.04f, 0.03f, 0.07f, 0.78f), true);
             Stretch(scrim.rectTransform);
             _rewardScrim = scrim.gameObject;
@@ -496,9 +596,47 @@ namespace DeckRogue.Audio
             BuildRewardCard(ui, font, panel, Mint, 2, new Vector2(0.66f, 0.46f), new Vector2(0.96f, 0.82f), pickReward);
             _crossfader = BuildCrossfader(ui, font, solid, crossfade);
             _crossfaderRect = _crossfader.GetComponent<RectTransform>();
+            Image cue = ButtonOf(
+                ui,
+                font,
+                solid,
+                Locale.Pick("CUE", "КЬЮ"),
+                Mint,
+                Night,
+                16,
+                new Vector2(0.358f, 0.028f),
+                new Vector2(0.418f, 0.110f),
+                () =>
+                {
+                    if (_cueAction != null)
+                        _cueAction();
+                });
+            cue.gameObject.name = "Cue";
+            _cueButton = cue.gameObject;
+            _cueButtonRect = cue.rectTransform;
+            _cueButton.SetActive(false);
+            Image cut = ButtonOf(
+                ui,
+                font,
+                solid,
+                Locale.Pick("CUT", "СРЕЗ"),
+                Warning,
+                Night,
+                16,
+                new Vector2(0.584f, 0.028f),
+                new Vector2(0.644f, 0.110f),
+                () =>
+                {
+                    if (_hardCutAction != null)
+                        _hardCutAction();
+                });
+            cut.gameObject.name = "Cut";
+            _cutButton = cut.gameObject;
+            _cutButtonRect = cut.rectTransform;
+            _cutButton.SetActive(false);
 
             // Raised above thicker crossfader for vertical breathing room.
-            Image run = ButtonOf(ui, font, solid, "Start set", DeckA, Night, 26, new Vector2(0.40f, 0.200f), new Vector2(0.60f, 0.295f), () =>
+            Image run = ButtonOf(ui, font, solid, Locale.Pick("Start set", "Начать сет"), DeckA, Night, 26, new Vector2(0.40f, 0.200f), new Vector2(0.60f, 0.295f), () =>
             {
                 if (_runAction != null)
                     _runAction();
@@ -508,7 +646,7 @@ namespace DeckRogue.Audio
             _runButtonRect = run.rectTransform;
             _runButtonLabel = run.GetComponentInChildren<Text>();
 
-            Image secondary = ButtonOf(ui, font, solid, "Again", Night, Ink, 22, new Vector2(0.40f, 0.105f), new Vector2(0.60f, 0.185f), () =>
+            Image secondary = ButtonOf(ui, font, solid, Locale.Pick("Again", "Ещё раз"), Night, Ink, 22, new Vector2(0.40f, 0.105f), new Vector2(0.60f, 0.185f), () =>
             {
                 if (_secondaryRunAction != null)
                     _secondaryRunAction();
@@ -524,7 +662,7 @@ namespace DeckRogue.Audio
                 ui,
                 font,
                 solid,
-                "PAUSE",
+                Locale.Pick("PAUSE", "ПАУЗА"),
                 new Color(0.10f, 0.36f, 0.35f, 1f),
                 Ink,
                 22,
@@ -558,6 +696,13 @@ namespace DeckRogue.Audio
             _onCratePick = onCratePick;
         }
 
+        /// <summary>Window click chooses which deck the record list loads. It does not change the track.</summary>
+        public void SetDeckFocus(Action focusA, Action focusB)
+        {
+            _focusA = focusA;
+            _focusB = focusB;
+        }
+
         /// <summary>FinalResult secondary CTA (restart run). Null hides via empty SecondaryRunAction.</summary>
         public void SetSecondaryRunAction(Action secondaryRunAction)
         {
@@ -570,10 +715,49 @@ namespace DeckRogue.Audio
             _pauseAction = pauseAction;
         }
 
+        /// <summary>Cue the waiting deck. Hidden unless the worn kit has cue.</summary>
+        public void SetCueAction(Action cueAction)
+        {
+            _cueAction = cueAction;
+        }
+
+        /// <summary>One-press crossfader cut. Hidden unless the worn kit has hard cut.</summary>
+        public void SetHardCutAction(Action hardCutAction)
+        {
+            _hardCutAction = hardCutAction;
+        }
+
+        /// <summary>Click on the mixer body, not a deck platter.</summary>
+        public void SetConsoleSelectAction(Action select)
+        {
+            _consoleSelect = select;
+        }
+
+        /// <summary>Name of the console worn on this booth. Empty falls back to the generic plate.</summary>
+        public void SetWornConsole(string title)
+        {
+            if (_consoleCaption == null)
+                return;
+            _consoleCaption.text = string.IsNullOrEmpty(title)
+                ? Locale.Pick("CONSOLE", "ПУЛЬТ")
+                : title;
+        }
+
+        /// <summary>Highlights the mixer when it, not a deck, is the menu target.</summary>
+        public void SetConsoleSelected(bool selected)
+        {
+            if (_consoleImage != null)
+                _consoleImage.color = selected ? new Color(0.72f, 0.90f, 1f, 1f) : Color.white;
+            if (_consoleHit != null)
+                _consoleHit.color = selected
+                    ? new Color(0.35f, 0.78f, 0.86f, 1f)
+                    : new Color(0.14f, 0.16f, 0.24f, 1f);
+        }
+
         /// <summary>
-        /// One kit for this booth. Hides filter or stem columns, captions included.
-        /// LOOP stays as built. Play, crossfader, and bass stay up.
-        /// A hidden slider takes no clicks and does not push the mixer.
+        /// One kit for this booth. Hides filter, stems, loop, cue, and hard cut the kit lacks.
+        /// Play, crossfader, and bass stay up.
+        /// A hidden control takes no clicks and does not push the mixer.
         /// </summary>
         public void ApplyDeckKit(DeckKit kit)
         {
@@ -585,6 +769,10 @@ namespace DeckRogue.Audio
             ShowMix(_musicB, kit.Stems);
             ShowMix(_lineA, kit.Stems);
             ShowMix(_lineB, kit.Stems);
+            ShowControl(_loopImageA != null ? _loopImageA.gameObject : null, kit.Loop);
+            ShowControl(_loopImageB != null ? _loopImageB.gameObject : null, kit.Loop);
+            ShowControl(_cueButton, kit.Cue);
+            ShowControl(_cutButton, kit.HardCut);
         }
 
         private static void ShowMix(Slider slider, bool visible)
@@ -594,6 +782,17 @@ namespace DeckRogue.Audio
             slider.interactable = visible;
             if (slider.gameObject.activeSelf != visible)
                 slider.gameObject.SetActive(visible);
+        }
+
+        private static void ShowControl(GameObject control, bool visible)
+        {
+            if (control == null)
+                return;
+            Selectable selectable = control.GetComponent<Selectable>();
+            if (selectable != null)
+                selectable.interactable = visible;
+            if (control.activeSelf != visible)
+                control.SetActive(visible);
         }
 
         /// <summary>Root for pause/settings overlays above the booth.</summary>
@@ -627,6 +826,18 @@ namespace DeckRogue.Audio
                     break;
                 case CoachSpotlight.Filter:
                     anchor = _filterARect;
+                    break;
+                case CoachSpotlight.Stems:
+                    anchor = _percARect;
+                    break;
+                case CoachSpotlight.Loop:
+                    anchor = _loopARect;
+                    break;
+                case CoachSpotlight.Cue:
+                    anchor = _cueButtonRect;
+                    break;
+                case CoachSpotlight.HardCut:
+                    anchor = _cutButtonRect;
                     break;
                 case CoachSpotlight.Hype:
                     anchor = _chromeBar;
@@ -707,7 +918,12 @@ namespace DeckRogue.Audio
                 clubId,
                 cheerIntensity,
                 crowdImpulse,
-                motionPhase);
+                motionPhase,
+                snapshot.CrowdHeads,
+                snapshot.DominantTrackId,
+                snapshot.DominantBassHeard,
+                snapshot.AisleOccupancy,
+                snapshot.BassClash);
 
             _runButton.SetActive(showAction);
             if (_secondaryRunButton != null)
@@ -716,7 +932,7 @@ namespace DeckRogue.Audio
             LayoutBeat(largeBeat, snapshot.BeatInBar, snapshot.BarInPhrase);
             Canvas.ForceUpdateCanvases();
 
-            Assign(_venue, string.IsNullOrEmpty(snapshot.Venue) ? "Neon Basement" : snapshot.Venue);
+            Assign(_venue, string.IsNullOrEmpty(snapshot.Venue) ? Locale.Pick("Neon Basement", "Неоновый подвал") : snapshot.Venue);
             Assign(_setLabel, snapshot.SetLabel ?? "");
             Assign(_clock, snapshot.ClockLabel ?? "");
             string dominantId = snapshot.DominantTrackId ?? "";
@@ -724,9 +940,9 @@ namespace DeckRogue.Audio
             if (TrackAura.IsSpecial(dominantId))
                 aura = "  " + TrackAura.ShortTag(dominantId);
             if (snapshot.HasRun)
-                Assign(_score, "HYPE " + snapshot.Hype + "/" + snapshot.TargetHype + aura);
+                Assign(_score, Locale.Pick("HYPE ", "ХАЙП ") + snapshot.Hype + "/" + snapshot.TargetHype + aura);
             else
-                Assign(_score, "HYPE " + snapshot.Hype + "  ×" + snapshot.Combo + aura);
+                Assign(_score, Locale.Pick("HYPE ", "ХАЙП ") + snapshot.Hype + "  ×" + snapshot.Combo + aura);
             _score.color = snapshot.Hype >= 60 ? Mint : (snapshot.Hype < 30 ? Warning : Ink);
 
             bool showHeld = !snapshot.ShowReward && !string.IsNullOrEmpty(snapshot.HeldUpgrade);
@@ -735,18 +951,12 @@ namespace DeckRogue.Audio
                 Assign(_upgradeLabel, BoothUpgrade.Title(snapshot.HeldUpgrade));
             SetSpan(_score.rectTransform, showHeld ? 0.84f : 0.76f, 1f);
 
-            // Club request / cue takes Goal slot (P0); no second full-width reply strip.
+            // Club request / cue takes the goal band. Full string so the briefing can wrap.
             bool hasRequest = !string.IsNullOrEmpty(snapshot.ClubRequestLabel);
-            if (hasRequest)
-            {
-                Assign(_goal, snapshot.ClubRequestLabel);
-                _goal.color = Warning;
-            }
-            else
-            {
-                Assign(_goal, snapshot.GoalLabel ?? "");
-                _goal.color = Ink;
-            }
+            string goalText = hasRequest ? snapshot.ClubRequestLabel : (snapshot.GoalLabel ?? "");
+            if (_goal.text != goalText)
+                _goal.text = goalText;
+            _goal.color = hasRequest ? Warning : Ink;
 
             string feedback = showOutcome ? snapshot.RunStatus : (snapshot.Message ?? "");
             bool showFeedback = !string.IsNullOrEmpty(feedback);
@@ -771,10 +981,11 @@ namespace DeckRogue.Audio
             Assign(_position, largeBeat
                 ? (_compactBooth
                     ? beatNumber + "/4 · " + snapshot.PhraseNumber
-                    : "beat " + beatNumber + "/4 · phrase " + snapshot.PhraseNumber)
+                    : Locale.Pick("beat ", "бит ") + beatNumber + "/4 · " + Locale.Pick("phrase ", "фраза ") + snapshot.PhraseNumber)
                 : beatNumber + "/4");
 
             PaintGrid(snapshot.BeatInBar, snapshot.BarInPhrase);
+            PaintLoadDeck(snapshot.CrateLoadsB);
             ApplyDeck(_trackA, _detailA, _stateA, _loopA, _bassA, _bassAImage, _discA, _discAMark, _switchA, _rimA, DeckA, snapshot.A);
             ApplyDeck(_trackB, _detailB, _stateB, _loopB, _bassB, _bassBImage, _discB, _discBMark, _switchB, _rimB, DeckB, snapshot.B);
             PaintMix(snapshot);
@@ -812,7 +1023,7 @@ namespace DeckRogue.Audio
             if (label == null || face == null)
                 return;
             int bars = ParseLoopBars(loopReadout);
-            Assign(label, "LOOP " + bars);
+            Assign(label, Locale.Pick("LOOP ", "ПЕТЛЯ ") + bars);
             bool shortLoop = bars <= 4;
             face.color = shortLoop ? Warning : Face;
             label.color = shortLoop ? Night : Ink;
@@ -848,7 +1059,7 @@ namespace DeckRogue.Audio
             string useful = snapshot.Act1Debug;
             if (string.IsNullOrEmpty(useful))
                 useful = string.IsNullOrEmpty(snapshot.Act1LastScoreKind)
-                    ? "cue the next record"
+                    ? Locale.Pick("cue the next record", "поставь следующую пластинку")
                     : snapshot.Act1LastScoreKind;
             Assign(_act1Debug, useful);
         }
@@ -872,7 +1083,7 @@ namespace DeckRogue.Audio
             if (!show)
                 return;
 
-            Assign(_crateHeader, string.IsNullOrEmpty(snapshot.CrateLabel) ? "CRATE" : snapshot.CrateLabel);
+            Assign(_crateHeader, string.IsNullOrEmpty(snapshot.CrateLabel) ? Locale.Pick("CRATE", "ЯЩИК") : snapshot.CrateLabel);
             string shortA = ShortTrack(snapshot.A.TrackName);
             string shortB = ShortTrack(snapshot.B.TrackName);
             for (int i = 0; i < CrateCap; i++)
@@ -928,7 +1139,7 @@ namespace DeckRogue.Audio
                     title = id;
                 AssignWrapped(_rewardTitles[i], title);
                 string body = BoothUpgrade.Blurb(id);
-                AssignWrapped(_rewardBodies[i], string.IsNullOrEmpty(body) ? "into the record crate" : body);
+                AssignWrapped(_rewardBodies[i], string.IsNullOrEmpty(body) ? Locale.Pick("into the record crate", "в ящик пластинок") : body);
                 if (_rewardKeys[i] != null)
                     _rewardKeys[i].gameObject.SetActive(!_compactBooth);
             }
@@ -1021,7 +1232,10 @@ namespace DeckRogue.Audio
             SetRaycastGroup(_deckBRoot, live);
             SetRaycastGroup(_crateRowRect, live);
             SetRaycastGroup(_console, live);
+            SetRaycastGroup(_consoleHitRect, live);
             SetRaycastGroup(_crossfaderRect, live);
+            SetRaycastGroup(_cueButtonRect, live);
+            SetRaycastGroup(_cutButtonRect, live);
             SetRaycastGroup(_beatColumn, live);
             SetRaycastGroup(_runButtonRect, live);
             SetRaycastGroup(_secondaryRunButtonRect, live);
@@ -1300,33 +1514,21 @@ namespace DeckRogue.Audio
 
             if (compact)
             {
-                if (CrateCap > CrateColumns)
-                {
-                    // Two chip rows grow up into the old chrome band. Crossfader stays at the bottom.
-                    Place(_stage, 0.02f, 0.86f, 0.98f, 1f);
-                    Place(_chromeBar, 0.02f, 0.784f, 0.98f, 0.856f);
-                    Place(_crateRowRect, 0.02f, 0.600f, 0.98f, 0.776f);
-                    Place(_console, 0.015f, 0.012f, 0.985f, 0.590f);
-                    Place(_deckARoot, 0.02f, 0.018f, 0.355f, 0.590f);
-                    Place(_deckBRoot, 0.645f, 0.018f, 0.98f, 0.590f);
-                }
-                else
-                {
-                    // Stage shrinks a little so the progress strip can hold a larger clock and Hype.
-                    Place(_stage, 0.02f, 0.80f, 0.98f, 1f);
-                    Place(_chromeBar, 0.02f, 0.724f, 0.98f, 0.796f);
-                    Place(_crateRowRect, 0.02f, 0.668f, 0.98f, 0.716f);
-                    Place(_console, 0.015f, 0.012f, 0.985f, 0.660f);
-                    Place(_deckARoot, 0.02f, 0.018f, 0.355f, 0.660f);
-                    Place(_deckBRoot, 0.645f, 0.018f, 0.98f, 0.660f);
-                }
+                // Two chip rows grow up into the old chrome band. Crossfader stays at the bottom.
+                Place(_stage, 0.02f, 0.90f, 0.98f, 1f);
+                Place(_goal.rectTransform, 0f, 0.86f, 1f, 0.90f);
+                Place(_chromeBar, 0.02f, 0.788f, 0.98f, 0.86f);
+                Place(_crateRowRect, 0.02f, 0.600f, 0.98f, 0.776f);
+                Place(_console, 0.015f, 0.012f, 0.985f, 0.590f);
+                Place(_deckARoot, 0.02f, 0.018f, 0.355f, 0.590f);
+                Place(_deckBRoot, 0.645f, 0.018f, 0.98f, 0.590f);
 
-                // Short XF travel (~20% W panel); thumb stays fat for touch.
-                Place(_crossfaderRect, 0.40f, 0.028f, 0.60f, 0.130f);
+                // XF travel leaves CUE and CUT beside the fader. Thumb stays fat for touch.
+                Place(_crossfaderRect, 0.43f, 0.028f, 0.57f, 0.130f);
                 Place(_runButtonRect, 0.37f, 0.470f, 0.63f, 0.585f);
                 if (_secondaryRunButtonRect != null)
                     Place(_secondaryRunButtonRect, 0.37f, 0.360f, 0.63f, 0.450f);
-                Place(_feedbackRail, 0.37f, 0.160f, 0.63f, 0.195f);
+                Place(_feedbackRail, 0.36f, 0.188f, 0.64f, 0.268f);
                 Place(_queuedLoad.rectTransform, 0.37f, 0.155f, 0.63f, 0.175f);
                 // ≥48px-ish pause hit on phones — top-left over the stage.
                 if (_pauseButtonRect != null)
@@ -1335,39 +1537,54 @@ namespace DeckRogue.Audio
             }
             else
             {
-                if (CrateCap > CrateColumns)
-                {
-                    // Two chip rows. Strip stays above the crossfader.
-                    Place(_stage, 0.03f, 0.66f, 0.97f, 1f);
-                    Place(_chromeBar, 0.03f, 0.584f, 0.97f, 0.656f);
-                    Place(_crateRowRect, 0.03f, 0.476f, 0.97f, 0.576f);
-                    Place(_console, 0.02f, 0.014f, 0.98f, 0.468f);
-                    Place(_deckARoot, 0.03f, 0.024f, 0.355f, 0.468f);
-                    Place(_deckBRoot, 0.645f, 0.024f, 0.97f, 0.468f);
-                }
-                else
-                {
-                    // Stage ~38%; chrome tall enough for the clock and Hype; console still ≥48%.
-                    Place(_stage, 0.03f, 0.62f, 0.97f, 1f);
-                    Place(_chromeBar, 0.03f, 0.544f, 0.97f, 0.616f);
-                    Place(_crateRowRect, 0.03f, 0.488f, 0.97f, 0.536f);
-                    Place(_console, 0.02f, 0.014f, 0.98f, 0.480f);
-                    Place(_deckARoot, 0.03f, 0.024f, 0.355f, 0.480f);
-                    Place(_deckBRoot, 0.645f, 0.024f, 0.97f, 0.480f);
-                }
+                // Two chip rows. Strip stays above the crossfader.
+                Place(_stage, 0.03f, 0.70f, 0.97f, 1f);
+                Place(_goal.rectTransform, 0f, 0.66f, 1f, 0.70f);
+                Place(_chromeBar, 0.03f, 0.588f, 0.97f, 0.66f);
+                Place(_crateRowRect, 0.03f, 0.476f, 0.97f, 0.576f);
+                Place(_console, 0.02f, 0.014f, 0.98f, 0.468f);
+                Place(_deckARoot, 0.03f, 0.024f, 0.355f, 0.468f);
+                Place(_deckBRoot, 0.645f, 0.024f, 0.97f, 0.468f);
 
                 // Short XF travel (~16% W panel).
                 Place(_crossfaderRect, 0.42f, 0.028f, 0.58f, 0.110f);
                 Place(_runButtonRect, 0.39f, 0.340f, 0.61f, 0.460f);
                 if (_secondaryRunButtonRect != null)
                     Place(_secondaryRunButtonRect, 0.39f, 0.230f, 0.61f, 0.320f);
-                Place(_feedbackRail, 0.39f, 0.130f, 0.61f, 0.160f);
+                Place(_feedbackRail, 0.36f, 0.152f, 0.64f, 0.222f);
                 Place(_queuedLoad.rectTransform, 0.39f, 0.125f, 0.61f, 0.145f);
                 if (_pauseButtonRect != null)
                     Place(_pauseButtonRect, 0.015f, 0.92f, 0.12f, 0.985f);
                 SetChromeFonts(22, 26, 18, 30, 26);
             }
 
+            if (_compactBooth)
+            {
+                if (_cueButtonRect != null)
+                    Place(_cueButtonRect, 0.355f, 0.028f, 0.425f, 0.130f);
+                if (_cutButtonRect != null)
+                    Place(_cutButtonRect, 0.575f, 0.028f, 0.645f, 0.130f);
+            }
+            else
+            {
+                if (_cueButtonRect != null)
+                    Place(_cueButtonRect, 0.358f, 0.028f, 0.418f, 0.110f);
+                if (_cutButtonRect != null)
+                    Place(_cutButtonRect, 0.584f, 0.028f, 0.644f, 0.110f);
+            }
+
+            if (_consoleHitRect != null)
+            {
+                // Center column of the mixer. Deck platters stay outside this rect.
+                // Fader, cue, cut, and the run button are later siblings, so they keep their clicks.
+                if (_compactBooth)
+                    Place(_consoleHitRect, 0.40f, 0.140f, 0.60f, 0.455f);
+                else
+                    Place(_consoleHitRect, 0.40f, 0.115f, 0.60f, 0.335f);
+            }
+
+            if (_feedbackRail != null)
+                _feedbackRail.SetAsLastSibling();
             if (_pauseButton != null)
                 _pauseButton.transform.SetAsLastSibling();
             if (_rewardShown)
@@ -1392,16 +1609,33 @@ namespace DeckRogue.Audio
             }
         }
 
+        private static string SpeakLoop(string loopReadout)
+        {
+            if (string.IsNullOrEmpty(loopReadout))
+                return Locale.Pick("loop —", "петля —");
+            if (loopReadout.StartsWith("loop ", StringComparison.Ordinal))
+                return Locale.Pick("loop ", "петля ") + loopReadout.Substring(5);
+            return loopReadout;
+        }
+
+        private void PaintLoadDeck(bool onB)
+        {
+            if (_deckACard != null && _deckAArmed != null && _deckARest != null)
+                _deckACard.sprite = onB ? _deckARest : _deckAArmed;
+            if (_deckBCard != null && _deckBArmed != null && _deckBRest != null)
+                _deckBCard.sprite = onB ? _deckBArmed : _deckBRest;
+        }
+
         private static void ApplyDeck(Text track, Text detail, Text state, Text loop, Text bass, Image bassImage, RectTransform disc, Image mark, RectTransform switcher, Image rim, Color accent, DeckReadout readout)
         {
             string name = string.IsNullOrEmpty(readout.TrackName) ? "—" : readout.TrackName;
             FitSwitcher(switcher, track, name);
             track.color = readout.Selected ? accent : Ink;
-            Assign(detail, string.IsNullOrEmpty(readout.Detail) ? "LOW · PERC · MUSIC" : readout.Detail);
-            Assign(state, readout.Playing && readout.Selected ? "ON AIR" : readout.State);
+            Assign(detail, string.IsNullOrEmpty(readout.Detail) ? Locale.Pick("LOW · PERC · MUSIC", "НИЗ · УДАР · МУЗЫКА") : readout.Detail);
+            Assign(state, readout.Playing && readout.Selected ? Locale.Pick("ON AIR", "В ЭФИРЕ") : readout.State);
             state.color = readout.Playing ? accent : (readout.Queued ? Warning : Muted);
-            Assign(loop, readout.Loop);
-            Assign(bass, readout.BassKilled ? "OFF" : "BASS");
+            Assign(loop, SpeakLoop(readout.Loop));
+            Assign(bass, readout.BassKilled ? Locale.Pick("OFF", "ВЫКЛ") : Locale.Pick("BASS", "БАС"));
             bass.color = readout.BassKilled ? Night : Ink;
             bassImage.color = readout.BassKilled ? Warning : Face;
             FitDisc(disc);
@@ -1433,7 +1667,7 @@ namespace DeckRogue.Audio
             rim.enabled = dim;
         }
 
-        private static void BuildDeck(
+        private void BuildDeck(
             Transform parent,
             Font font,
             Sprite solid,
@@ -1467,6 +1701,21 @@ namespace DeckRogue.Audio
             card.rectTransform.offsetMax = Vector2.zero;
             card.raycastTarget = false;
 
+            // The deck window only chooses where the record list lands. The disc still changes the track.
+            Image faceHit = ImageOf(card.transform, "FaceHit", solid, new Color(0f, 0f, 0f, 0f), true);
+            Stretch(faceHit.rectTransform);
+            var faceButton = faceHit.gameObject.AddComponent<Button>();
+            faceButton.targetGraphic = faceHit;
+            faceButton.transition = Selectable.Transition.None;
+            faceButton.navigation = new Navigation { mode = Navigation.Mode.None };
+            bool focusB = letter == "B";
+            faceButton.onClick.AddListener(() =>
+            {
+                Action focus = focusB ? _focusB : _focusA;
+                if (focus != null)
+                    focus();
+            });
+
             var padObject = new GameObject("Pad");
             padObject.transform.SetParent(card.transform, false);
             var pad = padObject.AddComponent<RectTransform>();
@@ -1482,7 +1731,7 @@ namespace DeckRogue.Audio
                 pad,
                 "DeckTitle",
                 font,
-                "DECK " + letter,
+                Locale.Pick("DECK ", "ДЕКА ") + letter,
                 18,
                 accent,
                 TextAnchor.MiddleLeft,
@@ -1495,7 +1744,7 @@ namespace DeckRogue.Audio
             Place(badgeRect, textRight - 0.36f, 0.93f, textRight, 1f);
             Image cueBg = ImageOf(badgeRoot.transform, "CueReadyBg", solid, accent, false);
             Stretch(cueBg.rectTransform);
-            Label(badgeRoot.transform, "CueReadyLabel", font, "READY", 12, Face, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
+            Label(badgeRoot.transform, "CueReadyLabel", font, Locale.Pick("READY", "ГОТОВ"), 12, Face, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
             badgeRoot.SetActive(false);
             cueReady = badgeRoot;
 
@@ -1515,9 +1764,9 @@ namespace DeckRogue.Audio
             deckTitle.transform.SetAsLastSibling();
 
             // Compact meta above mix well (FILTER / vertical stems / LOOP).
-            detail = Label(pad, "Detail", font, "LOW · PERC · MUSIC", 13, Muted, TextAnchor.MiddleLeft, new Vector2(textLeft, 0.70f), new Vector2(textRight, 0.78f));
-            state = Label(pad, "State", font, "EMPTY", 16, Muted, TextAnchor.MiddleLeft, new Vector2(textLeft, 0.62f), new Vector2(textRight, 0.70f));
-            loop = Label(pad, "Loop", font, "loop —", 12, Muted, TextAnchor.MiddleLeft, new Vector2(textLeft, 0.58f), new Vector2(textRight, 0.62f));
+            detail = Label(pad, "Detail", font, Locale.Pick("LOW · PERC · MUSIC", "НИЗ · УДАР · МУЗЫКА"), 13, Muted, TextAnchor.MiddleLeft, new Vector2(textLeft, 0.70f), new Vector2(textRight, 0.78f));
+            state = Label(pad, "State", font, Locale.Pick("EMPTY", "ПУСТО"), 16, Muted, TextAnchor.MiddleLeft, new Vector2(textLeft, 0.62f), new Vector2(textRight, 0.70f));
+            loop = Label(pad, "Loop", font, Locale.Pick("loop —", "петля —"), 12, Muted, TextAnchor.MiddleLeft, new Vector2(textLeft, 0.58f), new Vector2(textRight, 0.62f));
 
             var slotObject = new GameObject("DiscSlot");
             slotObject.transform.SetParent(pad, false);
@@ -1558,11 +1807,11 @@ namespace DeckRogue.Audio
             rim.enabled = false;
 
             // Transport row ≥48px @1080 (fraction of taller console pad).
-            Image startImage = ButtonOf(pad, font, solid, "START", accent, Night, 17, new Vector2(0f, 0f), new Vector2(0.31f, 0.14f), start);
+            Image startImage = ButtonOf(pad, font, solid, Locale.Pick("START", "СТАРТ"), accent, Night, 17, new Vector2(0f, 0f), new Vector2(0.31f, 0.14f), start);
             startImage.gameObject.name = "StartTransport";
-            Image stopImage = ButtonOf(pad, font, solid, "STOP", Face, Ink, 17, new Vector2(0.345f, 0f), new Vector2(0.655f, 0.14f), stop);
+            Image stopImage = ButtonOf(pad, font, solid, Locale.Pick("STOP", "СТОП"), Face, Ink, 17, new Vector2(0.345f, 0f), new Vector2(0.655f, 0.14f), stop);
             stopImage.gameObject.name = "StopTransport";
-            bassImage = ButtonOf(pad, font, solid, "BASS", Face, Ink, 17, new Vector2(0.69f, 0f), new Vector2(1f, 0.14f), bass);
+            bassImage = ButtonOf(pad, font, solid, Locale.Pick("BASS", "БАС"), Face, Ink, 17, new Vector2(0.69f, 0f), new Vector2(1f, 0.14f), bass);
             bassImage.gameObject.name = "BassTransport";
             bassLabel = bassImage.GetComponentInChildren<Text>();
         }
@@ -1601,14 +1850,14 @@ namespace DeckRogue.Audio
 
             filter = BuildFilterSlider(pad, "Filter", font, solid, accent, onFilter);
             // Narrow stem columns — short vertical travel, not wide slabs.
-            perc = BuildStemSlider(pad, "Perc", font, solid, accent, "PERC",
+            perc = BuildStemSlider(pad, "Perc", font, solid, accent, Locale.Pick("PERC", "УДАР"),
                 new Vector2(0.04f, 0.18f), new Vector2(0.18f, 0.50f), 1f, onPerc);
-            music = BuildStemSlider(pad, "Music", font, solid, Ink, "MUSIC",
+            music = BuildStemSlider(pad, "Music", font, solid, Ink, Locale.Pick("MUSIC", "МУЗЫКА"),
                 new Vector2(0.20f, 0.18f), new Vector2(0.34f, 0.50f), 1f, onMusic);
-            line = BuildStemSlider(pad, "Line", font, solid, accent, "LINE",
+            line = BuildStemSlider(pad, "Line", font, solid, accent, Locale.Pick("LINE", "ЛИНИЯ"),
                 new Vector2(0.36f, 0.18f), new Vector2(0.50f, 0.50f), 1f, onLine);
 
-            loopImage = ButtonOf(pad, font, solid, "LOOP 8", Face, Ink, 15,
+            loopImage = ButtonOf(pad, font, solid, Locale.Pick("LOOP ", "ПЕТЛЯ ") + "8", Face, Ink, 15,
                 new Vector2(0.54f, 0.18f), new Vector2(0.96f, 0.50f), () =>
                 {
                     if (onLoop != null)
@@ -1639,7 +1888,7 @@ namespace DeckRogue.Audio
 
             Image hit = ImageOf(root.transform, "Hit", solid, Inset, true);
             Stretch(hit.rectTransform);
-            Label(root.transform, "Caption", font, "FILTER", 12, Ink, TextAnchor.MiddleLeft,
+            Label(root.transform, "Caption", font, Locale.Pick("FILTER", "ФИЛЬТР"), 12, Ink, TextAnchor.MiddleLeft,
                 new Vector2(0.02f, 0f), new Vector2(0.26f, 1f));
 
             Image track = ImageOf(root.transform, "Track", solid, new Color(0.18f, 0.20f, 0.28f, 1f), false);
@@ -1791,7 +2040,7 @@ namespace DeckRogue.Audio
             // Height set by ApplyBoothLayout. Two rows of eight once the crate cap passes 8.
             Place(root.rectTransform, 0.03f, 0.508f, 0.97f, 0.550f);
 
-            header = Label(root.transform, "CrateHeader", font, "CRATE", 14, Ink, TextAnchor.MiddleCenter, new Vector2(0f, 0f), new Vector2(0.08f, 1f));
+            header = Label(root.transform, "CrateHeader", font, Locale.Pick("CRATE", "ЯЩИК"), 14, Ink, TextAnchor.MiddleCenter, new Vector2(0f, 0f), new Vector2(0.08f, 1f));
 
             for (int i = 0; i < CrateCap; i++)
             {
@@ -1952,7 +2201,7 @@ namespace DeckRogue.Audio
             var text = root.AddComponent<Text>();
             text.font = font;
             text.fontSize = size;
-            text.fontStyle = FontStyle.Bold;
+            ShellUi.UseWeight(text, FontStyle.Bold);
             text.alignment = anchor;
             text.color = color;
             text.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -1960,7 +2209,9 @@ namespace DeckRogue.Audio
             text.resizeTextForBestFit = false;
             text.supportRichText = false;
             text.raycastTarget = false;
-            text.text = value;
+            string shown = value ?? "";
+            ShellUi.RequestGlyphs(font, shown, size, text.fontStyle);
+            text.text = shown;
             root.AddComponent<RectMask2D>();
             return text;
         }
@@ -2056,7 +2307,7 @@ namespace DeckRogue.Audio
 
             const string ellipsis = "...";
             if (Measure(label.font, size, style, ellipsis) > limit)
-                return "";
+                return value;
 
             int low = 0;
             int high = value.Length;
@@ -2081,20 +2332,7 @@ namespace DeckRogue.Audio
 
         private static float Measure(Font font, int size, FontStyle style, string value)
         {
-            if (value.Length == 0)
-                return 0f;
-            font.RequestCharactersInTexture(value, size, style);
-            float width = 0f;
-            for (int i = 0; i < value.Length; i++)
-            {
-                CharacterInfo info;
-                if (font.GetCharacterInfo(value[i], out info, size, style))
-                    width += info.advance;
-                else
-                    width += size;
-            }
-
-            return width;
+            return ShellUi.MeasureWidth(font, size, style, value);
         }
 
         private static void FitDisc(RectTransform disc)
@@ -2145,10 +2383,7 @@ namespace DeckRogue.Audio
 
         private static Font Font()
         {
-            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (font == null)
-                font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-            return font;
+            return ShellUi.ResolveFont();
         }
 
         private static Sprite SolidSprite()

@@ -1,3 +1,4 @@
+using DeckRogue.Core;
 using DeckRogue.Core.Audio;
 using DeckRogue.Core.Scoring;
 using NUnit.Framework;
@@ -31,25 +32,32 @@ namespace DeckRogue.Core.Tests
         [Test]
         public void CardBody_AndShortTag_DescribeSpecialsOnly()
         {
-            Assert.AreEqual(
-                "Buff: cleans and drops pay +3 hype. Debuff: a bass clash hurts 3 more.",
-                TrackAura.CardBody(TrackAura.AmberBloomId));
-            Assert.AreEqual("BLOOM +clean −bass", TrackAura.ShortTag(TrackAura.AmberBloomId));
+            AssertHallCard(
+                TrackAura.AmberBloomId,
+                "One chair in the center while this record is louder.",
+                "Один стул в центре, пока эта пластинка громче.",
+                "BLOOM chair");
+            AssertHallCard(
+                TrackAura.VoidStaticId,
+                "A column of smoke from floor to ceiling while this record is louder.",
+                "Столб дыма от пола до потолка, пока эта пластинка громче.",
+                "STATIC smoke");
+            AssertHallCard(
+                TrackAura.GlassRainId,
+                "A wet sheet on the cables. A stream runs on the hit while this record is louder.",
+                "Мокрый лист на тросах. Струя сбегает в удар, пока эта пластинка громче.",
+                "RAIN sheet");
 
+            Locale.Set(Locale.English);
             Assert.AreEqual(
-                "Buff: misses, late loads and dead air are forgiven. Debuff: cleans and drops pay 3 less.",
-                TrackAura.CardBody(TrackAura.VoidStaticId));
-            Assert.AreEqual("STATIC forgive −drop", TrackAura.ShortTag(TrackAura.VoidStaticId));
-
-            Assert.AreEqual(
-                "Buff: filter, stem and loop snaps pay +3. Debuff: fuss and hot-swap fumbles hurt 3 more.",
-                TrackAura.CardBody(TrackAura.GlassRainId));
-            Assert.AreEqual("RAIN +snap −fuss", TrackAura.ShortTag(TrackAura.GlassRainId));
-
-            Assert.AreEqual(
-                "Buff: drops pay +5 hype. Debuff: a stale groove and phrase decay hurt 3 more.",
+                "A giraffe in a rented suit walks the aisle while this record is louder.",
                 TrackAura.CardBody(TrackAura.RedlineSirenId));
-            Assert.AreEqual("SIREN +drop −stale", TrackAura.ShortTag(TrackAura.RedlineSirenId));
+            Locale.Set(Locale.Russian);
+            Assert.AreEqual(
+                "Жираф в прокатном костюме идёт по проходу, пока эта пластинка громче.",
+                TrackAura.CardBody(TrackAura.RedlineSirenId));
+            Locale.Set(Locale.English);
+            Assert.AreEqual("SIREN giraffe", TrackAura.ShortTag(TrackAura.RedlineSirenId));
 
             Assert.AreEqual("", TrackAura.CardBody("track_neon_pulse"));
             Assert.AreEqual("", TrackAura.ShortTag("track_neon_pulse"));
@@ -58,51 +66,53 @@ namespace DeckRogue.Core.Tests
         }
 
         [Test]
-        public void Apply_AmberBloom_RaisesCleanByThree()
+        public void Apply_AmberBloom_LeavesCleanPrepDropAndHonorAtBase()
         {
             ScoreEvent clean = ScoreEvent.Clean(1, 0, 1, false);
             MixSnapshot amber = OnlyA(TrackAura.AmberBloomId);
             ScoreEvent applied = TrackAuraModifier.Apply(clean, amber);
 
             Assert.AreEqual(TrackAura.AmberBloomId, TrackAuraModifier.DominantTrackId(amber));
-            Assert.AreEqual(clean.HypeDelta + 3d, applied.HypeDelta, 1e-9d);
+            Assert.AreEqual(8d, clean.HypeDelta, 1e-9d);
+            Assert.AreEqual(clean.HypeDelta, applied.HypeDelta, 1e-9d);
             AssertSameIdentity(clean, applied);
 
             ScoreEvent prep = ScoreEvent.PrepBonus(clean.Id);
-            Assert.AreEqual(prep.HypeDelta + 3d, TrackAuraModifier.Apply(prep, amber).HypeDelta, 1e-9d);
+            Assert.AreEqual(prep.HypeDelta, TrackAuraModifier.Apply(prep, amber).HypeDelta, 1e-9d);
 
             ScoreEvent drop = ScoreEvent.Drop(4);
-            Assert.AreEqual(drop.HypeDelta + 3d, TrackAuraModifier.Apply(drop, amber).HypeDelta, 1e-9d);
+            Assert.AreEqual(12d, drop.HypeDelta, 1e-9d);
+            Assert.AreEqual(drop.HypeDelta, TrackAuraModifier.Apply(drop, amber).HypeDelta, 1e-9d);
 
             ScoreEvent honor = ScoreEvent.CueHonor(1);
             Assert.AreEqual(honor.HypeDelta, TrackAuraModifier.Apply(honor, amber).HypeDelta, 1e-9d);
         }
 
         [Test]
-        public void Apply_AmberBloom_LowersBassConflictByThree()
+        public void Apply_AmberBloom_LeavesBassConflictAtBase()
         {
             ScoreEvent bass = ScoreEvent.Bass(2);
             ScoreEvent applied = TrackAuraModifier.Apply(bass, OnlyA(TrackAura.AmberBloomId));
 
-            Assert.AreEqual(bass.HypeDelta - 3d, applied.HypeDelta, 1e-9d);
-            Assert.AreEqual(-9d, applied.HypeDelta, 1e-9d);
+            Assert.AreEqual(-6d, bass.HypeDelta, 1e-9d);
+            Assert.AreEqual(bass.HypeDelta, applied.HypeDelta, 1e-9d);
             AssertSameIdentity(bass, applied);
             Assert.IsTrue(applied.ResetsCombo);
         }
 
         [Test]
-        public void Apply_VoidStatic_ForgivesDeadAir_AndLowersClean()
+        public void Apply_VoidStatic_LeavesAirLoadAndCleanAtBase()
         {
             MixSnapshot voidStatic = OnlyA(TrackAura.VoidStaticId);
 
             ScoreEvent dead = ScoreEvent.DeadAir(3);
-            ScoreEvent forgiven = TrackAuraModifier.Apply(dead, voidStatic);
+            ScoreEvent applied = TrackAuraModifier.Apply(dead, voidStatic);
             Assert.Less(dead.HypeDelta, 0d);
-            Assert.AreEqual(0d, forgiven.HypeDelta, 1e-9d);
-            AssertSameIdentity(dead, forgiven);
+            Assert.AreEqual(dead.HypeDelta, applied.HypeDelta, 1e-9d);
+            AssertSameIdentity(dead, applied);
 
             ScoreEvent late = ScoreEvent.Late(7);
-            Assert.AreEqual(0d, TrackAuraModifier.Apply(late, voidStatic).HypeDelta, 1e-9d);
+            Assert.AreEqual(late.HypeDelta, TrackAuraModifier.Apply(late, voidStatic).HypeDelta, 1e-9d);
 
             ScoreEvent miss = ScoreEvent.Miss(1);
             Assert.AreEqual(miss.HypeDelta, TrackAuraModifier.Apply(miss, voidStatic).HypeDelta, 1e-9d);
@@ -118,57 +128,83 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(1d, TrackAuraModifier.Apply(already, voidStatic).HypeDelta, 1e-9d);
 
             ScoreEvent clean = ScoreEvent.Clean(1, 0, 1, false);
-            Assert.AreEqual(clean.HypeDelta - 3d, TrackAuraModifier.Apply(clean, voidStatic).HypeDelta, 1e-9d);
+            Assert.AreEqual(8d, clean.HypeDelta, 1e-9d);
+            Assert.AreEqual(clean.HypeDelta, TrackAuraModifier.Apply(clean, voidStatic).HypeDelta, 1e-9d);
 
             ScoreEvent prep = ScoreEvent.PrepBonus(clean.Id);
-            Assert.AreEqual(prep.HypeDelta - 3d, TrackAuraModifier.Apply(prep, voidStatic).HypeDelta, 1e-9d);
+            Assert.AreEqual(prep.HypeDelta, TrackAuraModifier.Apply(prep, voidStatic).HypeDelta, 1e-9d);
 
             ScoreEvent drop = ScoreEvent.Drop(4);
-            Assert.AreEqual(drop.HypeDelta - 3d, TrackAuraModifier.Apply(drop, voidStatic).HypeDelta, 1e-9d);
+            Assert.AreEqual(12d, drop.HypeDelta, 1e-9d);
+            Assert.AreEqual(drop.HypeDelta, TrackAuraModifier.Apply(drop, voidStatic).HypeDelta, 1e-9d);
         }
 
         [Test]
-        public void Apply_GlassRain_RaisesFilterPhrase_AndLowersFuss()
+        public void Apply_GlassRain_LeavesPhraseSnapAndFussAtBase()
         {
             MixSnapshot rain = OnlyA(TrackAura.GlassRainId);
 
             ScoreEvent filter = ScoreEvent.FilterPhrase(2);
-            Assert.AreEqual(filter.HypeDelta + 3d, TrackAuraModifier.Apply(filter, rain).HypeDelta, 1e-9d);
+            Assert.AreEqual(filter.HypeDelta, TrackAuraModifier.Apply(filter, rain).HypeDelta, 1e-9d);
 
             ScoreEvent stem = ScoreEvent.StemPunch(5);
-            Assert.AreEqual(stem.HypeDelta + 3d, TrackAuraModifier.Apply(stem, rain).HypeDelta, 1e-9d);
+            Assert.AreEqual(stem.HypeDelta, TrackAuraModifier.Apply(stem, rain).HypeDelta, 1e-9d);
 
             ScoreEvent loop = ScoreEvent.LoopSnap(6, 4);
-            Assert.AreEqual(loop.HypeDelta + 3d, TrackAuraModifier.Apply(loop, rain).HypeDelta, 1e-9d);
+            Assert.AreEqual(loop.HypeDelta, TrackAuraModifier.Apply(loop, rain).HypeDelta, 1e-9d);
 
             ScoreEvent fuss = ScoreEvent.Fuss(2);
             ScoreEvent fumbled = TrackAuraModifier.Apply(fuss, rain);
-            Assert.AreEqual(fuss.HypeDelta - 3d, fumbled.HypeDelta, 1e-9d);
+            Assert.AreEqual(fuss.HypeDelta, fumbled.HypeDelta, 1e-9d);
             AssertSameIdentity(fuss, fumbled);
 
             ScoreEvent swap = ScoreEvent.HotSwap(2);
-            Assert.AreEqual(swap.HypeDelta - 3d, TrackAuraModifier.Apply(swap, rain).HypeDelta, 1e-9d);
+            Assert.AreEqual(swap.HypeDelta, TrackAuraModifier.Apply(swap, rain).HypeDelta, 1e-9d);
 
             ScoreEvent clean = ScoreEvent.Clean(1, 0, 1, false);
             Assert.AreEqual(clean.HypeDelta, TrackAuraModifier.Apply(clean, rain).HypeDelta, 1e-9d);
         }
 
         [Test]
-        public void Apply_RedlineSiren_RaisesDrop_AndLowersStaleGroove()
+        public void HallMoods_PayZeroOnEveryKind()
+        {
+            string[] halls =
+            {
+                TrackAura.GlassRainId,
+                TrackAura.VoidStaticId,
+                TrackAura.AmberBloomId,
+                TrackAura.RedlineSirenId,
+                TrackAura.VelvetHushId,
+                TrackAura.HardlineYellowId,
+                TrackAura.SaltChromeId
+            };
+
+            foreach (string id in halls)
+            {
+                MixSnapshot mix = OnlyA(id);
+                foreach (ScoreKind kind in System.Enum.GetValues(typeof(ScoreKind)))
+                {
+                    AssertZeroAdjustment(id, mix, kind, -5d);
+                    AssertZeroAdjustment(id, mix, kind, 3d);
+                }
+            }
+        }
+
+        [Test]
+        public void Apply_RedlineSiren_LeavesDropStaleAndDecayAtBase()
         {
             MixSnapshot siren = OnlyA(TrackAura.RedlineSirenId);
 
             ScoreEvent drop = ScoreEvent.Drop(8);
             ScoreEvent applied = TrackAuraModifier.Apply(drop, siren);
-            Assert.AreEqual(drop.HypeDelta + 5d, applied.HypeDelta, 1e-9d);
-            Assert.AreEqual(17d, applied.HypeDelta, 1e-9d);
+            Assert.AreEqual(drop.HypeDelta, applied.HypeDelta, 1e-9d);
             AssertSameIdentity(drop, applied);
 
             ScoreEvent stale = ScoreEvent.Stale(3);
-            Assert.AreEqual(stale.HypeDelta - 3d, TrackAuraModifier.Apply(stale, siren).HypeDelta, 1e-9d);
+            Assert.AreEqual(stale.HypeDelta, TrackAuraModifier.Apply(stale, siren).HypeDelta, 1e-9d);
 
             ScoreEvent decay = ScoreEvent.Decay(3);
-            Assert.AreEqual(decay.HypeDelta - 3d, TrackAuraModifier.Apply(decay, siren).HypeDelta, 1e-9d);
+            Assert.AreEqual(decay.HypeDelta, TrackAuraModifier.Apply(decay, siren).HypeDelta, 1e-9d);
 
             ScoreEvent clean = ScoreEvent.Clean(1, 0, 1, false);
             Assert.AreEqual(clean.HypeDelta, TrackAuraModifier.Apply(clean, siren).HypeDelta, 1e-9d);
@@ -219,54 +255,57 @@ namespace DeckRogue.Core.Tests
             MixSnapshot amberLeads = Both(TrackAura.AmberBloomId, TrackAura.VoidStaticId, 0.8d, 0.4d);
             Assert.AreEqual(TrackAura.AmberBloomId, TrackAuraModifier.DominantTrackId(amberLeads));
             Assert.AreEqual(
-                clean.HypeDelta + 3d,
+                clean.HypeDelta,
                 TrackAuraModifier.Apply(clean, amberLeads).HypeDelta,
                 1e-9d);
 
             MixSnapshot voidLeads = Both(TrackAura.AmberBloomId, TrackAura.VoidStaticId, 0.3d, 0.7d);
             Assert.AreEqual(TrackAura.VoidStaticId, TrackAuraModifier.DominantTrackId(voidLeads));
             Assert.AreEqual(
-                clean.HypeDelta - 3d,
+                clean.HypeDelta,
                 TrackAuraModifier.Apply(clean, voidLeads).HypeDelta,
                 1e-9d);
 
             MixSnapshot tie = Both(TrackAura.AmberBloomId, TrackAura.VoidStaticId, 0.6d, 0.6d);
             Assert.AreEqual(TrackAura.VoidStaticId, TrackAuraModifier.DominantTrackId(tie));
             Assert.AreEqual(
-                clean.HypeDelta - 3d,
+                clean.HypeDelta,
                 TrackAuraModifier.Apply(clean, tie).HypeDelta,
                 1e-9d);
 
             MixSnapshot onlyB = OnlyB(TrackAura.RedlineSirenId);
             Assert.AreEqual(TrackAura.RedlineSirenId, TrackAuraModifier.DominantTrackId(onlyB));
             ScoreEvent drop = ScoreEvent.Drop(1);
-            Assert.AreEqual(drop.HypeDelta + 5d, TrackAuraModifier.Apply(drop, onlyB).HypeDelta, 1e-9d);
+            Assert.AreEqual(drop.HypeDelta, TrackAuraModifier.Apply(drop, onlyB).HypeDelta, 1e-9d);
         }
 
         [Test]
         public void LaterMoods_CardBodyAndShortTag()
         {
             Assert.AreEqual(TrackMood.VelvetHush, TrackAura.MoodOf(TrackAura.VelvetHushId));
+            AssertHallCard(
+                TrackAura.VelvetHushId,
+                "A welding mask with no flash while this record is louder.",
+                "Сварочная маска без вспышки, пока эта пластинка громче.",
+                "HUSH mask");
             Assert.AreEqual(TrackMood.Hardline, TrackAura.MoodOf(TrackAura.HardlineYellowId));
+            AssertHallCard(
+                TrackAura.HardlineYellowId,
+                "A courier with ice. The click marks the beat while this record is louder.",
+                "Курьер со льдом. Щелчок метит долю, пока эта пластинка громче.",
+                "HARD ice");
             Assert.AreEqual(TrackMood.SaltChrome, TrackAura.MoodOf(TrackAura.SaltChromeId));
+            AssertHallCard(
+                TrackAura.SaltChromeId,
+                "An empty coat at the cloakroom while this record is louder.",
+                "Пустое пальто у гардероба, пока эта пластинка громче.",
+                "SALT coat");
             Assert.AreEqual(TrackMood.PrismChoir, TrackAura.MoodOf(TrackAura.PrismChoirId));
             Assert.AreEqual(TrackMood.Ledger, TrackAura.MoodOf(TrackAura.NightLedgerId));
             Assert.AreEqual(TrackMood.Skywire, TrackAura.MoodOf(TrackAura.SkywireId));
             Assert.AreEqual(TrackMood.StaticCrown, TrackAura.MoodOf(TrackAura.StaticCrownId));
             Assert.AreEqual(TrackMood.FestivalAnthem, TrackAura.MoodOf(TrackAura.FestivalAnthemId));
 
-            Assert.AreEqual(
-                "Buff: a stale phrase and decay are forgiven. Debuff: drops pay 3 less.",
-                TrackAura.CardBody(TrackAura.VelvetHushId));
-            Assert.AreEqual("HUSH forgive \u2212drop", TrackAura.ShortTag(TrackAura.VelvetHushId));
-            Assert.AreEqual(
-                "Buff: drops pay +4 and stem punches +3. Debuff: a bass clash hurts 4 more.",
-                TrackAura.CardBody(TrackAura.HardlineYellowId));
-            Assert.AreEqual("HARD +drop \u2212bass", TrackAura.ShortTag(TrackAura.HardlineYellowId));
-            Assert.AreEqual(
-                "Buff: cleans and bass handoffs pay +3. Debuff: a missed phrase hurts 3 more.",
-                TrackAura.CardBody(TrackAura.SaltChromeId));
-            Assert.AreEqual("SALT +clean \u2212miss", TrackAura.ShortTag(TrackAura.SaltChromeId));
             Assert.AreEqual(
                 "Buff: filter phrases pay +4 and loop snaps +3. Debuff: fuss hurts 4 more.",
                 TrackAura.CardBody(TrackAura.PrismChoirId));
@@ -290,60 +329,84 @@ namespace DeckRogue.Core.Tests
         }
 
         [Test]
-        public void Apply_VelvetHush_ForgivesDecay_AndLowersDrop()
+        public void Apply_VelvetHush_LeavesDecayStaleDropAndCleanAtBase()
         {
             MixSnapshot hush = OnlyA(TrackAura.VelvetHushId);
             Assert.AreEqual(TrackAura.VelvetHushId, TrackAuraModifier.DominantTrackId(hush));
 
             ScoreEvent decay = ScoreEvent.Decay(2);
-            ScoreEvent forgiven = TrackAuraModifier.Apply(decay, hush);
-            Assert.Less(decay.HypeDelta, 0d);
-            Assert.AreEqual(0d, forgiven.HypeDelta, 1e-9d);
-            AssertSameIdentity(decay, forgiven);
+            ScoreEvent applied = TrackAuraModifier.Apply(decay, hush);
+            Assert.AreEqual(-2d, decay.HypeDelta, 1e-9d);
+            Assert.AreEqual(decay.HypeDelta, applied.HypeDelta, 1e-9d);
+            AssertSameIdentity(decay, applied);
 
             ScoreEvent stale = ScoreEvent.Stale(3);
-            Assert.AreEqual(0d, TrackAuraModifier.Apply(stale, hush).HypeDelta, 1e-9d);
-
-            ScoreEvent already = new ScoreEvent("decay-pos", ScoreKind.PhraseDecay, 1d, 0d, false, false, false);
-            Assert.AreEqual(1d, TrackAuraModifier.Apply(already, hush).HypeDelta, 1e-9d);
+            Assert.AreEqual(-4d, stale.HypeDelta, 1e-9d);
+            Assert.AreEqual(stale.HypeDelta, TrackAuraModifier.Apply(stale, hush).HypeDelta, 1e-9d);
 
             ScoreEvent drop = ScoreEvent.Drop(4);
-            Assert.AreEqual(drop.HypeDelta - 3d, TrackAuraModifier.Apply(drop, hush).HypeDelta, 1e-9d);
+            Assert.AreEqual(12d, drop.HypeDelta, 1e-9d);
+            Assert.AreEqual(drop.HypeDelta, TrackAuraModifier.Apply(drop, hush).HypeDelta, 1e-9d);
 
             ScoreEvent clean = ScoreEvent.Clean(1, 0, 1, false);
+            Assert.AreEqual(8d, clean.HypeDelta, 1e-9d);
             Assert.AreEqual(clean.HypeDelta, TrackAuraModifier.Apply(clean, hush).HypeDelta, 1e-9d);
+
+            ScoreEvent bass = ScoreEvent.Bass(2);
+            Assert.AreEqual(-6d, bass.HypeDelta, 1e-9d);
+            Assert.AreEqual(bass.HypeDelta, TrackAuraModifier.Apply(bass, hush).HypeDelta, 1e-9d);
+
             AssertDominantOtherDeckLeavesBuff(TrackAura.VelvetHushId, decay);
         }
 
         [Test]
-        public void Apply_Hardline_RaisesDrop_AndLowersBass()
+        public void Apply_Hardline_LeavesDropStemBassAndCleanAtBase()
         {
-            AssertFlatMood(
-                TrackAura.HardlineYellowId,
-                ScoreEvent.Drop(4),
-                4d,
-                ScoreEvent.Bass(2),
-                -4d,
-                ScoreEvent.Clean(1, 0, 1, false));
+            MixSnapshot hardline = OnlyA(TrackAura.HardlineYellowId);
+            Assert.AreEqual(TrackAura.HardlineYellowId, TrackAuraModifier.DominantTrackId(hardline));
+
+            ScoreEvent drop = ScoreEvent.Drop(4);
+            ScoreEvent applied = TrackAuraModifier.Apply(drop, hardline);
+            Assert.AreEqual(12d, drop.HypeDelta, 1e-9d);
+            Assert.AreEqual(drop.HypeDelta, applied.HypeDelta, 1e-9d);
+            AssertSameIdentity(drop, applied);
+
             ScoreEvent stem = ScoreEvent.StemPunch(5);
-            Assert.AreEqual(stem.HypeDelta + 3d, TrackAuraModifier.Apply(stem, OnlyA(TrackAura.HardlineYellowId)).HypeDelta, 1e-9d);
+            Assert.AreEqual(3d, stem.HypeDelta, 1e-9d);
+            Assert.AreEqual(stem.HypeDelta, TrackAuraModifier.Apply(stem, hardline).HypeDelta, 1e-9d);
+
+            ScoreEvent bass = ScoreEvent.Bass(2);
+            Assert.AreEqual(-6d, bass.HypeDelta, 1e-9d);
+            Assert.AreEqual(bass.HypeDelta, TrackAuraModifier.Apply(bass, hardline).HypeDelta, 1e-9d);
+
+            ScoreEvent clean = ScoreEvent.Clean(1, 0, 1, false);
+            Assert.AreEqual(8d, clean.HypeDelta, 1e-9d);
+            Assert.AreEqual(clean.HypeDelta, TrackAuraModifier.Apply(clean, hardline).HypeDelta, 1e-9d);
+
+            AssertDominantOtherDeckLeavesBuff(TrackAura.HardlineYellowId, drop);
         }
 
         [Test]
-        public void Apply_SaltChrome_RaisesClean_AndLowersMiss()
+        public void Apply_SaltChrome_LeavesCleanHandoffAndMissAtBase()
         {
-            AssertFlatMood(
-                TrackAura.SaltChromeId,
-                ScoreEvent.Clean(1, 0, 1, false),
-                3d,
-                ScoreEvent.Miss(2),
-                -3d,
-                ScoreEvent.PrepBonus("transition-1-0-1"));
+            MixSnapshot salt = OnlyA(TrackAura.SaltChromeId);
+            Assert.AreEqual(TrackAura.SaltChromeId, TrackAuraModifier.DominantTrackId(salt));
+
+            ScoreEvent clean = ScoreEvent.Clean(1, 0, 1, false);
+            ScoreEvent applied = TrackAuraModifier.Apply(clean, salt);
+            Assert.AreEqual(8d, clean.HypeDelta, 1e-9d);
+            Assert.AreEqual(clean.HypeDelta, applied.HypeDelta, 1e-9d);
+            AssertSameIdentity(clean, applied);
+
             ScoreEvent handoff = ScoreEvent.BassHandoff(3);
-            Assert.AreEqual(
-                handoff.HypeDelta + 3d,
-                TrackAuraModifier.Apply(handoff, OnlyA(TrackAura.SaltChromeId)).HypeDelta,
-                1e-9d);
+            Assert.AreEqual(3d, handoff.HypeDelta, 1e-9d);
+            Assert.AreEqual(handoff.HypeDelta, TrackAuraModifier.Apply(handoff, salt).HypeDelta, 1e-9d);
+
+            ScoreEvent miss = ScoreEvent.Miss(2);
+            Assert.AreEqual(0d, miss.HypeDelta, 1e-9d);
+            Assert.AreEqual(miss.HypeDelta, TrackAuraModifier.Apply(miss, salt).HypeDelta, 1e-9d);
+
+            AssertDominantOtherDeckLeavesBuff(TrackAura.SaltChromeId, clean);
         }
 
         [Test]
@@ -467,6 +530,47 @@ namespace DeckRogue.Core.Tests
                 true);
             Assert.AreEqual("track_neon_pulse", TrackAuraModifier.DominantTrackId(other));
             Assert.AreEqual(buff.HypeDelta, TrackAuraModifier.Apply(buff, other).HypeDelta, 1e-9d);
+        }
+
+        private static void AssertHallCard(string trackId, string english, string russian, string tag)
+        {
+            Locale.Set(Locale.English);
+            string en = TrackAura.CardBody(trackId);
+            Assert.AreEqual(english, en);
+            AssertNoScoreWords(en);
+
+            Locale.Set(Locale.Russian);
+            string ru = TrackAura.CardBody(trackId);
+            Assert.AreEqual(russian, ru);
+            AssertNoScoreWords(ru);
+
+            Locale.Set(Locale.English);
+            string shortTag = TrackAura.ShortTag(trackId);
+            Assert.AreEqual(tag, shortTag);
+            AssertNoScoreWords(shortTag);
+        }
+
+        private static void AssertNoScoreWords(string line)
+        {
+            Assert.IsFalse(line.Contains("hype"), line);
+            Assert.IsFalse(line.Contains("хайп"), line);
+            Assert.IsFalse(line.Contains("%"), line);
+            Assert.IsFalse(line.Contains("+3"), line);
+        }
+
+        private static void AssertZeroAdjustment(string trackId, MixSnapshot mix, ScoreKind kind, double hype)
+        {
+            var scoreEvent = new ScoreEvent(
+                "hall-" + kind + "-" + hype,
+                kind,
+                hype,
+                10d,
+                false,
+                true,
+                false);
+            ScoreEvent applied = TrackAuraModifier.Apply(scoreEvent, mix);
+            Assert.AreEqual(hype, applied.HypeDelta, 1e-9d, trackId + " " + kind);
+            AssertSameIdentity(scoreEvent, applied);
         }
 
         private static void AssertSameIdentity(ScoreEvent before, ScoreEvent after)

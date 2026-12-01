@@ -1,3 +1,4 @@
+using DeckRogue.Core;
 using DeckRogue.Core.Run;
 using UnityEngine;
 using UnityEngine.UI;
@@ -21,7 +22,7 @@ namespace DeckRogue.Client
         private int _page;
         private string _fullBody = "";
 
-        public StoryBeatPanel(Transform parent, StoryBeat[] pages, System.Action onFinished, string eyebrow = "STORY")
+        public StoryBeatPanel(Transform parent, StoryBeat[] pages, System.Action onFinished, string eyebrow = null)
         {
             _onFinished = onFinished;
             _pages = pages ?? System.Array.Empty<StoryBeat>();
@@ -46,7 +47,7 @@ namespace DeckRogue.Client
             _eyebrow = ShellUi.Label(
                 _root.transform,
                 "Eyebrow",
-                eyebrow ?? "STORY",
+                eyebrow ?? Locale.Pick("STORY", "ИСТОРИЯ"),
                 22,
                 TextAnchor.MiddleCenter,
                 accent,
@@ -62,7 +63,7 @@ namespace DeckRogue.Client
                 ink,
                 new Vector2(0.08f, 0.76f),
                 new Vector2(0.92f, 0.88f));
-            _title.fontStyle = FontStyle.Bold;
+            ShellUi.UseWeight(_title, FontStyle.Bold);
 
             _speaker = ShellUi.Label(
                 _root.transform,
@@ -87,7 +88,7 @@ namespace DeckRogue.Client
             var nextButton = ShellUi.Button(
                 _root.transform,
                 "Next",
-                "NEXT",
+                Locale.Pick("NEXT", "ДАЛЕЕ"),
                 30,
                 new Vector2(0.30f, 0.12f),
                 new Vector2(0.70f, 0.23f),
@@ -99,7 +100,7 @@ namespace DeckRogue.Client
             ShellUi.Button(
                 _root.transform,
                 "Skip",
-                "Skip",
+                Locale.Pick("Skip", "Пропустить"),
                 22,
                 new Vector2(0.35f, 0.04f),
                 new Vector2(0.65f, 0.11f),
@@ -157,7 +158,9 @@ namespace DeckRogue.Client
             if (_body != null)
                 _body.text = "";
             if (_nextLabel != null)
-                _nextLabel.text = _page >= _pages.Length - 1 ? "CONTINUE" : "NEXT";
+                _nextLabel.text = _page >= _pages.Length - 1
+                    ? Locale.Pick("CONTINUE", "ДАЛЬШЕ")
+                    : Locale.Pick("NEXT", "ДАЛЕЕ");
             if (_drive != null)
                 _drive.StartTyping(_fullBody);
         }

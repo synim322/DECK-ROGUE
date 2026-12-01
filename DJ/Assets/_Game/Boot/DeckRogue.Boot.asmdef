@@ -2,6 +2,7 @@
     "name": "DeckRogue.Boot",
     "rootNamespace": "DeckRogue.Boot",
     "references": [
+        "DeckRogue.Core",
         "DeckRogue.Client",
         "UnityEngine.UI"
     ],

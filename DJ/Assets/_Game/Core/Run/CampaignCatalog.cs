@@ -1,4 +1,5 @@
 using System;
+using DeckRogue.Core;
 
 namespace DeckRogue.Core.Run
 {
@@ -96,6 +97,15 @@ namespace DeckRogue.Core.Run
 
         public static string DisplayName(string clubId)
         {
+            string english = EnglishName(clubId);
+            if (!Locale.IsRussian)
+                return english;
+            string russian = RussianName(clubId);
+            return string.IsNullOrEmpty(russian) ? english : russian;
+        }
+
+        private static string EnglishName(string clubId)
+        {
             if (string.IsNullOrEmpty(clubId))
                 return "—";
             if (clubId == Act1ClubIds.NeonBasement)
@@ -123,6 +133,37 @@ namespace DeckRogue.Core.Run
             if (clubId == CampaignClubIds.FinalFestival)
                 return "Final Festival";
             return clubId;
+        }
+
+        private static string RussianName(string clubId)
+        {
+            if (string.IsNullOrEmpty(clubId))
+                return "—";
+            if (clubId == Act1ClubIds.NeonBasement)
+                return "Неоновый подвал";
+            if (clubId == Act1ClubIds.WarehousePulse)
+                return "Складской пульс";
+            if (clubId == Act1ClubIds.BassFactory)
+                return "Басовая фабрика";
+            if (clubId == Act1ClubIds.TheSignal)
+                return "Сигнал";
+            if (clubId == CampaignClubIds.DreamLounge)
+                return "Лаунж снов";
+            if (clubId == CampaignClubIds.RaveDistrict)
+                return "Рейв-район";
+            if (clubId == CampaignClubIds.ChromePier)
+                return "Хромовый пирс";
+            if (clubId == CampaignClubIds.TheStaticThrone)
+                return "Трон статики";
+            if (clubId == CampaignClubIds.GlassCathedral)
+                return "Стеклянный собор";
+            if (clubId == CampaignClubIds.NightExchange)
+                return "Ночная биржа";
+            if (clubId == CampaignClubIds.RoofRelay)
+                return "Крыша-реле";
+            if (clubId == CampaignClubIds.FinalFestival)
+                return "Финальный фестиваль";
+            return "";
         }
     }
 }

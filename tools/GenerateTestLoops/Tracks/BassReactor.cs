@@ -2,6 +2,11 @@ using System;
 
 namespace GenerateTestLoops.Tracks
 {
+    /// <summary>
+    /// Bass Reactor. Test loop only, not a licensed release.
+    /// Dark open-hat pulse in PERC, sub and acid in LOW, two quiet FM pings in MUSIC.
+    /// 120 BPM, eight bars, A minor.
+    /// </summary>
     internal static class BassReactor
     {
         public static void Render(double[] low, double[] perc, double[] music)
@@ -15,28 +20,30 @@ namespace GenerateTestLoops.Tracks
                     growl = chord.Root;
 
                 for (int step = 0; step < LoopKit.StepsPerBar; step += 4)
-                {
-                    int at = LoopKit.At(bar, step, false);
-                    LoopKit.Kick(low, at, 42d, 1d);
-                    Voice(low, at, growl, 0.2d, 0.28d);
-                    LoopKit.Fm(music, at, chord.Fifth + 12, 0.16d, 0.4d, 2d, 1.5d);
-                }
+                    LoopKit.Kick(perc, LoopKit.At(bar, step, false), 40d, 0.86d);
 
-                LoopKit.Sub(low, LoopKit.At(bar, 0, false), chord.Root, 0.42d, 0.7d);
-                LoopKit.Sub(low, LoopKit.At(bar, 8, false), chord.Root, 0.42d, 0.7d);
+                LoopKit.Sub(low, LoopKit.At(bar, 0, false), chord.Root, 0.42d, 0.86d);
+                LoopKit.Sub(low, LoopKit.At(bar, 8, false), chord.Root, 0.42d, 0.78d);
+                Voice(low, LoopKit.At(bar, 0, false), growl, 0.18d, 0.2d);
+                Voice(low, LoopKit.At(bar, 8, false), growl, 0.16d, 0.14d);
 
-                double acid = 0.55d * lift;
+                double acid = 0.46d * lift;
                 LoopKit.Acid(low, LoopKit.At(bar, 4, false), chord.Root, 0.12d, acid, 0.85d);
-                LoopKit.Acid(low, LoopKit.At(bar, 7, false), chord.Fifth, 0.12d, acid, 0.85d);
-                LoopKit.Acid(low, LoopKit.At(bar, 12, false), chord.Third, 0.12d, acid, 0.85d);
+                LoopKit.Acid(low, LoopKit.At(bar, 7, false), chord.Fifth, 0.12d, acid * 0.85d, 0.85d);
+                LoopKit.Acid(low, LoopKit.At(bar, 12, false), chord.Third, 0.12d, acid * 0.8d, 0.85d);
 
-                LoopKit.Hat(perc, LoopKit.At(bar, 2, false), 0.48d, true, 5200);
-                LoopKit.Hat(perc, LoopKit.At(bar, 6, false), 0.48d, true, 5200);
-                LoopKit.Hat(perc, LoopKit.At(bar, 10, false), 0.48d, true, 5200);
-                LoopKit.Hat(perc, LoopKit.At(bar, 14, false), 0.48d, true, 5200);
+                LoopKit.Hat(perc, LoopKit.At(bar, 2, false), 0.42d, true, 5200);
+                LoopKit.Hat(perc, LoopKit.At(bar, 6, false), 0.42d, true, 5200);
+                LoopKit.Hat(perc, LoopKit.At(bar, 10, false), 0.42d, true, 5200);
+                LoopKit.Hat(perc, LoopKit.At(bar, 14, false), 0.42d, true, 5200);
 
-                LoopKit.Clap(perc, LoopKit.At(bar, 4, false), 0.7d, 5300);
-                LoopKit.Clap(perc, LoopKit.At(bar, 12, false), 0.7d, 5300);
+                LoopKit.Clap(perc, LoopKit.At(bar, 4, false), 0.5d, 5300);
+                LoopKit.Clap(perc, LoopKit.At(bar, 12, false), 0.5d, 5300);
+
+                if (bar == 0 || bar == 4)
+                    LoopKit.Fm(music, LoopKit.At(bar, 4, false), chord.Fifth + 12, 0.12d, 0.14d, 2d, 1.05d);
+                else if (bar == 1 || bar == 5)
+                    LoopKit.Fm(music, LoopKit.At(bar, 12, false), chord.Root + 12, 0.1d, 0.07d, 2d, 0.7d);
             }
         }
 

@@ -10,36 +10,54 @@ namespace DeckRogue.Client
     /// Unity IO adapter for <see cref="SaveGameDocument"/> (client half of DJ-116).
     ///
     /// Persist choice (Win + Web):
-    /// Primary write is a JSON file under <see cref="Application.persistentDataPath"/> named
-    /// <c>{SaveSchema.DocumentKey}.json</c>. That path is durable on Windows Standalone and
-    /// maps to IndexedDB on WebGL. If file IO throws (sandbox, disk full, first-run race),
-    /// the same payload is stored as a PlayerPrefs string under key
-    /// <see cref="SaveSchema.DocumentKey"/>. Load tries the file first, then PlayerPrefs.
+    /// Primary write is a JSON file under <see cref="Application.persistentDataPath"/>.
+    /// The editor and tests use <see cref="SaveSchema.DocumentKey"/>. A player build uses
+    /// <see cref="SaveSchema.PlayerDocumentKey"/>, so it does not load an editor playtest.
+    /// If file IO throws (sandbox, disk full, first-run race), the same payload is stored
+    /// as a PlayerPrefs string under that same key. Load tries the file first, then PlayerPrefs.
     /// Domain stays engine-free; this class owns all serialization.
     /// </summary>
     public static class LocalSaveStore
     {
         private static string FilePath =>
-            Path.Combine(Application.persistentDataPath, SaveSchema.DocumentKey + ".json");
+            Path.Combine(Application.persistentDataPath, StorageKey() + ".json");
+
+        /// <summary>Editor keeps the playtest key. A player build uses its own document.</summary>
+        private static string StorageKey()
+        {
+#if UNITY_EDITOR
+            return SaveSchema.DocumentKey;
+#else
+            return SaveSchema.PlayerDocumentKey;
+#endif
+        }
 
         public static SaveGameDocument Load()
         {
             string json = TryReadFile();
             if (string.IsNullOrEmpty(json))
-                json = PlayerPrefs.GetString(SaveSchema.DocumentKey, string.Empty);
+                json = PlayerPrefs.GetString(StorageKey(), string.Empty);
 
+            SaveGameDocument document;
             if (string.IsNullOrEmpty(json))
-                return SaveGameDocument.Migrate(null);
+            {
+                document = SaveGameDocument.Migrate(null);
+            }
+            else
+            {
+                try
+                {
+                    SaveGameDto dto = JsonUtility.FromJson<SaveGameDto>(json);
+                    document = SaveGameDocument.Migrate(FromDto(dto));
+                }
+                catch (Exception)
+                {
+                    document = SaveGameDocument.Migrate(null);
+                }
+            }
 
-            try
-            {
-                SaveGameDto dto = JsonUtility.FromJson<SaveGameDto>(json);
-                return SaveGameDocument.Migrate(FromDto(dto));
-            }
-            catch (Exception)
-            {
-                return SaveGameDocument.Migrate(null);
-            }
+            SaveProgressGate.ApplyBoot(document, !Application.isEditor);
+            return document;
         }
 
         public static void Save(SaveGameDocument document, SaveFlushTrigger trigger)
@@ -51,7 +69,7 @@ namespace DeckRogue.Client
             document.SchemaVersion = SaveSchema.CurrentVersion;
             string json = JsonUtility.ToJson(ToDto(document), false);
             bool wroteFile = TryWriteFile(json);
-            PlayerPrefs.SetString(SaveSchema.DocumentKey, json);
+            PlayerPrefs.SetString(StorageKey(), json);
             PlayerPrefs.Save();
             if (!wroteFile)
                 Debug.LogWarning(
@@ -106,6 +124,13 @@ namespace DeckRogue.Client
                     reducedFlashing = s.ReducedFlashing,
                     tutorialCompleted = s.TutorialCompleted,
                     boothCoachCompleted = s.BoothCoachCompleted,
+                    filterCoachCompleted = s.FilterCoachCompleted,
+                    stemsCoachCompleted = s.StemsCoachCompleted,
+                    loopCoachCompleted = s.LoopCoachCompleted,
+                    cueCoachCompleted = s.CueCoachCompleted,
+                    hardCutCoachCompleted = s.HardCutCoachCompleted,
+                    hubCoachCompleted = s.HubCoachCompleted,
+                    campaignIntroSeen = s.CampaignIntroSeen,
                     fullscreen = s.Fullscreen,
                     screenWidth = s.ScreenWidth,
                     screenHeight = s.ScreenHeight
@@ -121,8 +146,10 @@ namespace DeckRogue.Client
                 hubDay = doc.HubDay,
                 hubUnlocked = doc.HubUnlocked,
                 walkUsedThisDay = doc.WalkUsedThisDay,
+                walkLevel = doc.WalkLevel,
                 settledRunId = doc.SettledRunId ?? "",
                 claimedGigKeys = ToArray(doc.ClaimedGigKeys),
+                playerSaved = doc.PlayerSaved,
                 checkpoint = ToCheckpointDto(doc.Checkpoint)
             };
         }
@@ -151,8 +178,10 @@ namespace DeckRogue.Client
                 // Decks stay on OwnedDeckIds — UnlockedGearIds is reserved and stays empty.
                 HubUnlocked = dto.hubUnlocked,
                 WalkUsedThisDay = dto.walkUsedThisDay,
+                WalkLevel = dto.walkLevel <= 0 ? 1 : dto.walkLevel,
                 SettledRunId = dto.settledRunId ?? "",
-                ClaimedGigKeys = new System.Collections.Generic.List<string>()
+                ClaimedGigKeys = new System.Collections.Generic.List<string>(),
+                PlayerSaved = dto.playerSaved
             };
 
             if (dto.settings != null)
@@ -166,6 +195,13 @@ namespace DeckRogue.Client
                     ReducedFlashing = dto.settings.reducedFlashing,
                     TutorialCompleted = dto.settings.tutorialCompleted,
                     BoothCoachCompleted = dto.settings.boothCoachCompleted,
+                    FilterCoachCompleted = dto.settings.filterCoachCompleted,
+                    StemsCoachCompleted = dto.settings.stemsCoachCompleted,
+                    LoopCoachCompleted = dto.settings.loopCoachCompleted,
+                    CueCoachCompleted = dto.settings.cueCoachCompleted,
+                    HardCutCoachCompleted = dto.settings.hardCutCoachCompleted,
+                    HubCoachCompleted = dto.settings.hubCoachCompleted,
+                    CampaignIntroSeen = dto.settings.campaignIntroSeen,
                     Fullscreen = dto.settings.fullscreen,
                     ScreenWidth = dto.settings.screenWidth,
                     ScreenHeight = dto.settings.screenHeight
@@ -279,8 +315,10 @@ namespace DeckRogue.Client
             public int hubDay;
             public bool hubUnlocked;
             public bool walkUsedThisDay;
+            public int walkLevel;
             public string settledRunId;
             public string[] claimedGigKeys;
+            public bool playerSaved;
             public CheckpointDto checkpoint;
         }
 
@@ -294,6 +332,13 @@ namespace DeckRogue.Client
             public bool reducedFlashing;
             public bool tutorialCompleted;
             public bool boothCoachCompleted;
+            public bool filterCoachCompleted;
+            public bool stemsCoachCompleted;
+            public bool loopCoachCompleted;
+            public bool cueCoachCompleted;
+            public bool hardCutCoachCompleted;
+            public bool hubCoachCompleted;
+            public bool campaignIntroSeen;
             public bool fullscreen;
             public int screenWidth;
             public int screenHeight;

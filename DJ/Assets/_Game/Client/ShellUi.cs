@@ -8,12 +8,188 @@ namespace DeckRogue.Client
     /// <summary>Shared uGUI builders for Boot / MainMenu / Settings (runtime overlays).</summary>
     public static class ShellUi
     {
+        private static Font _font;
+        private static bool _warnedMissingFace;
+
+        /// <summary>Resources path of the pre-baked Latin+Cyrillic face. See UiFaceFontImport.</summary>
+        public const string BakedFaceResource = "UiFace";
+
+        /// <summary>
+        /// WebGL has no OS fonts, and the built-in dynamic face only ships Latin.
+        /// Requesting a Russian letter rebuilds that atlas empty, so every label, English included, draws nothing.
+        /// WebGL uses a pre-baked face. Other players keep a dynamic OS face when it has Cyrillic.
+        /// </summary>
         public static Font ResolveFont()
         {
-            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (font != null)
-                return font;
-            return Resources.GetBuiltinResource<Font>("Arial.ttf");
+            if (_font != null)
+                return _font;
+
+            // UNITY_WEBGL is also set in the editor while the WebGL target is active, so Play mode
+            // hits the same face the browser build uses.
+            bool webGl = Application.platform == RuntimePlatform.WebGLPlayer;
+#if UNITY_WEBGL
+            webGl = true;
+#endif
+            if (webGl)
+            {
+                Font baked = LoadBakedFace();
+                if (baked != null)
+                {
+                    _font = baked;
+                    return _font;
+                }
+
+                if (!_warnedMissingFace)
+                {
+                    _warnedMissingFace = true;
+                    Debug.LogWarning("DeckRogue UI font did not load. WebGL will drop every label when the language changes.");
+                }
+
+                return BuiltinFace();
+            }
+
+            string[] faces = { "Segoe UI", "Arial", "Tahoma", "Verdana", "Calibri" };
+            for (int i = 0; i < faces.Length; i++)
+            {
+                Font candidate = Font.CreateDynamicFontFromOSFont(faces[i], 32);
+                if (!CoversUi(candidate))
+                    continue;
+                _font = candidate;
+                return _font;
+            }
+
+            _font = LoadBakedFace() ?? BuiltinFace();
+            return _font;
+        }
+
+        /// <summary>
+        /// A baked face has one weight. Bold/italic lookups miss every glyph and the label draws blank.
+        /// The baked file is already bold, so Normal still reads heavy.
+        /// </summary>
+        public static FontStyle FaceStyle(Font font, FontStyle wanted)
+        {
+            if (font != null && !font.dynamic)
+                return FontStyle.Normal;
+            return wanted;
+        }
+
+        public static void UseWeight(Text label, FontStyle wanted)
+        {
+            if (label == null)
+                return;
+            label.fontStyle = FaceStyle(label.font, wanted);
+        }
+
+        /// <summary>
+        /// Dynamic atlases only. On WebGL a request that cannot be packed throws the whole texture away.
+        /// </summary>
+        public static void RequestGlyphs(Font font, string value, int size, FontStyle style)
+        {
+            if (font == null || string.IsNullOrEmpty(value) || !font.dynamic)
+                return;
+            // A dynamic atlas rebuild on WebGL keeps only glyphs it can pack and drops the rest.
+#if UNITY_WEBGL
+            return;
+#else
+            if (Application.platform == RuntimePlatform.WebGLPlayer)
+                return;
+            font.RequestCharactersInTexture(value, size, style);
+#endif
+        }
+
+        /// <summary>
+        /// Width in the same units as a uGUI rect. Baked advances are at <see cref="Font.fontSize"/> and get scaled.
+        /// </summary>
+        public static float MeasureWidth(Font font, int size, FontStyle style, string value)
+        {
+            if (font == null || string.IsNullOrEmpty(value))
+                return 0f;
+
+            FontStyle lookup = FaceStyle(font, style);
+            RequestGlyphs(font, value, size, lookup);
+            float scale = 1f;
+            if (!font.dynamic && font.fontSize > 0 && size > 0)
+                scale = (float)size / font.fontSize;
+
+            float width = 0f;
+            for (int i = 0; i < value.Length; i++)
+            {
+                CharacterInfo info;
+                if (GlyphInfo(font, value[i], size, lookup, out info))
+                    width += info.advance * scale;
+                else
+                    width += size > 0 ? size : font.fontSize;
+            }
+
+            return width;
+        }
+
+        private static Font LoadBakedFace()
+        {
+            Font baked = Resources.Load<Font>(BakedFaceResource);
+            if (baked == null || baked.dynamic)
+                return null;
+            if (!baked.HasCharacter('A') || !baked.HasCharacter('Я'))
+                return null;
+            return baked;
+        }
+
+        private static Font BuiltinFace()
+        {
+            Font builtin = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (builtin == null)
+                builtin = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            return builtin;
+        }
+
+        private static bool CoversUi(Font font)
+        {
+            if (font == null)
+                return false;
+            const int size = 32;
+            font.RequestCharactersInTexture("AЯ", size, FontStyle.Normal);
+            return Packed(font, 'A', size) && Packed(font, 'Я', size);
+        }
+
+        private static bool Packed(Font font, char glyph, int size)
+        {
+            CharacterInfo info;
+            return GlyphInfo(font, glyph, size, FontStyle.Normal, out info) && info.advance > 0f;
+        }
+
+        private static bool GlyphInfo(Font font, char glyph, int size, FontStyle style, out CharacterInfo info)
+        {
+            if (font.GetCharacterInfo(glyph, out info, size, style))
+                return true;
+            if (!font.dynamic && size != 0)
+                return font.GetCharacterInfo(glyph, out info, 0, FontStyle.Normal);
+            return false;
+        }
+
+        /// <summary>
+        /// A dynamic font rebuilds one shared texture. Existing labels keep stale UVs and draw nothing
+        /// until their mesh is asked for the same glyphs again.
+        /// </summary>
+        public static void RepaintTexts()
+        {
+            Font font = ResolveFont();
+            if (font == null)
+                return;
+
+            Text[] texts = Object.FindObjectsByType<Text>(FindObjectsInactive.Include);
+            for (int i = 0; i < texts.Length; i++)
+            {
+                Text text = texts[i];
+                if (text == null)
+                    continue;
+                if (text.font != font)
+                    text.font = font;
+                FontStyle style = FaceStyle(font, text.fontStyle);
+                if (text.fontStyle != style)
+                    text.fontStyle = style;
+                RequestGlyphs(font, text.text, text.fontSize, text.fontStyle);
+                text.FontTextureChanged();
+            }
         }
 
         public static Canvas CreateCanvas(string name, int sortingOrder)
@@ -194,7 +370,8 @@ namespace DeckRogue.Client
             rect.offsetMin = Vector2.zero;
             rect.offsetMax = Vector2.zero;
             var label = go.AddComponent<Text>();
-            label.font = ResolveFont();
+            Font font = ResolveFont();
+            label.font = font;
             label.fontSize = fontSize;
             label.alignment = align;
             label.color = color;
@@ -202,7 +379,9 @@ namespace DeckRogue.Client
             label.verticalOverflow = VerticalWrapMode.Overflow;
             label.supportRichText = false;
             label.raycastTarget = false;
-            label.text = text;
+            string shown = text ?? "";
+            RequestGlyphs(font, shown, fontSize, label.fontStyle);
+            label.text = shown;
             return label;
         }
 

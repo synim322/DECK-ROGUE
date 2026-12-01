@@ -1,3 +1,4 @@
+using DeckRogue.Core;
 using DeckRogue.Core.Save;
 using UnityEngine;
 using UnityEngine.UI;
@@ -16,13 +17,13 @@ namespace DeckRogue.Client
         private readonly Text _fullscreenLabel;
         private readonly Text _resolutionLabel;
         private readonly SettingsData _draft;
-        private readonly System.Action _onClosed;
+        private readonly System.Action _onApplied;
         private readonly Resolution[] _resolutions;
         private int _resolutionIndex;
 
-        public SettingsPanel(Transform parent, SettingsData source, System.Action onClosed)
+        public SettingsPanel(Transform parent, SettingsData source, System.Action onApplied)
         {
-            _onClosed = onClosed;
+            _onApplied = onApplied;
             _draft = (source ?? SettingsData.CreateDefault()).Clone();
             _draft.Normalize();
             _resolutions = GameSettings.ListUniqueResolutions();
@@ -45,7 +46,7 @@ namespace DeckRogue.Client
             ShellUi.Label(
                 _root.transform,
                 "Title",
-                "Settings",
+                Locale.Pick("Settings", "Настройки"),
                 48,
                 TextAnchor.MiddleCenter,
                 ink,
@@ -55,7 +56,7 @@ namespace DeckRogue.Client
             ShellUi.Label(
                 _root.transform,
                 "MusicLabel",
-                "Music",
+                Locale.Pick("Music", "Музыка"),
                 24,
                 TextAnchor.MiddleLeft,
                 ink,
@@ -72,7 +73,7 @@ namespace DeckRogue.Client
             ShellUi.Label(
                 _root.transform,
                 "SfxLabel",
-                "SFX",
+                Locale.Pick("SFX", "Эффекты"),
                 24,
                 TextAnchor.MiddleLeft,
                 ink,
@@ -89,7 +90,7 @@ namespace DeckRogue.Client
             ShellUi.Label(
                 _root.transform,
                 "ScaleLabel",
-                "UI Scale",
+                Locale.Pick("UI Scale", "Масштаб"),
                 24,
                 TextAnchor.MiddleLeft,
                 ink,
@@ -116,7 +117,7 @@ namespace DeckRogue.Client
             ShellUi.Button(
                 _root.transform,
                 "FullscreenToggle",
-                "Toggle",
+                Locale.Pick("Toggle", "Сменить"),
                 24,
                 new Vector2(0.56f, 0.55f),
                 new Vector2(0.90f, 0.61f),
@@ -140,7 +141,7 @@ namespace DeckRogue.Client
             ShellUi.Button(
                 _root.transform,
                 "ResolutionCycle",
-                "Change",
+                Locale.Pick("Change", "Другое"),
                 24,
                 new Vector2(0.56f, 0.45f),
                 new Vector2(0.90f, 0.51f),
@@ -160,7 +161,7 @@ namespace DeckRogue.Client
             ShellUi.Button(
                 _root.transform,
                 "FlashToggle",
-                "Toggle",
+                Locale.Pick("Toggle", "Сменить"),
                 24,
                 new Vector2(0.56f, 0.35f),
                 new Vector2(0.90f, 0.41f),
@@ -184,7 +185,7 @@ namespace DeckRogue.Client
             ShellUi.Button(
                 _root.transform,
                 "LangToggle",
-                "en / ru",
+                Locale.IsRussian ? "English" : "Русский",
                 24,
                 new Vector2(0.56f, 0.25f),
                 new Vector2(0.90f, 0.31f),
@@ -192,16 +193,21 @@ namespace DeckRogue.Client
                 ink,
                 () =>
                 {
-                    _draft.Language = string.Equals(_draft.Language, "en", System.StringComparison.OrdinalIgnoreCase)
+                    SettingsData next = _draft.Clone();
+                    next.Language = string.Equals(next.Language, "en", System.StringComparison.OrdinalIgnoreCase)
                         ? "ru"
                         : "en";
-                    _langLabel.text = LangCaption(_draft.Language);
+                    Locale.Set(next.Language);
+                    Transform host = _root.transform.parent;
+                    System.Action applied = _onApplied;
+                    new SettingsPanel(host, next, applied);
+                    Destroy();
                 });
 
             ShellUi.Button(
                 _root.transform,
                 "Apply",
-                "Apply",
+                Locale.Pick("Apply", "Применить"),
                 30,
                 new Vector2(0.18f, 0.08f),
                 new Vector2(0.48f, 0.18f),
@@ -212,13 +218,15 @@ namespace DeckRogue.Client
             ShellUi.Button(
                 _root.transform,
                 "Back",
-                "Back",
+                Locale.Pick("Back", "Назад"),
                 28,
                 new Vector2(0.52f, 0.08f),
                 new Vector2(0.82f, 0.18f),
                 face,
                 ink,
                 DestroyOnly);
+
+            ShellUi.RepaintTexts();
         }
 
         public void Destroy()
@@ -244,15 +252,14 @@ namespace DeckRogue.Client
             _draft.Normalize();
             GameSaveService save = GameSaveService.Ensure();
             save.ApplySettings(_draft);
-            if (_onClosed != null)
-                _onClosed();
+            if (_onApplied != null)
+                _onApplied();
             Destroy();
         }
 
         private void DestroyOnly()
         {
-            if (_onClosed != null)
-                _onClosed();
+            Locale.Set(GameSettings.Language);
             Destroy();
         }
 
@@ -299,28 +306,35 @@ namespace DeckRogue.Client
         private string ResolutionCaption()
         {
             if (_resolutions == null || _resolutions.Length == 0)
-                return "Resolution: native";
+                return Locale.Pick("Resolution: native", "Разрешение: как у экрана");
 
             if (_resolutionIndex < 0 || _resolutionIndex >= _resolutions.Length)
                 _resolutionIndex = 0;
 
             Resolution r = _resolutions[_resolutionIndex];
-            return "Resolution: " + r.width + "×" + r.height;
+            return Locale.Pick("Resolution: ", "Разрешение: ") + r.width + "×" + r.height;
         }
 
         private static string FullscreenCaption(bool on)
         {
-            return on ? "Display: Fullscreen" : "Display: Windowed";
+            return on
+                ? Locale.Pick("Display: Fullscreen", "Экран: полный")
+                : Locale.Pick("Display: Windowed", "Экран: окно");
         }
 
         private static string FlashCaption(bool on)
         {
-            return on ? "Reduced flashing: ON" : "Reduced flashing: OFF";
+            return on
+                ? Locale.Pick("Reduced flashing: ON", "Меньше вспышек: ВКЛ")
+                : Locale.Pick("Reduced flashing: OFF", "Меньше вспышек: ВЫКЛ");
         }
 
         private static string LangCaption(string lang)
         {
-            return "Language: " + (string.IsNullOrEmpty(lang) ? "en" : lang);
+            bool russian = string.Equals(lang, "ru", System.StringComparison.OrdinalIgnoreCase);
+            return russian
+                ? "Язык: Русский"
+                : "Language: English";
         }
     }
 }

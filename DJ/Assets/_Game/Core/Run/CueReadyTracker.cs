@@ -5,6 +5,7 @@ namespace DeckRogue.Core.Run
 {
     /// <summary>
     /// CueReady when a non-playing deck stays Loaded+Queued for at least one MusicClock bar.
+    /// <see cref="ForceReady"/> keeps a loaded, silent deck ready even when it is not queued.
     /// </summary>
     public sealed class CueReadyTracker
     {
@@ -12,6 +13,8 @@ namespace DeckRogue.Core.Run
         private double _armedSinceB = -1d;
         private bool _readyA;
         private bool _readyB;
+        private bool _forceA;
+        private bool _forceB;
 
         public void Reset()
         {
@@ -19,6 +22,20 @@ namespace DeckRogue.Core.Run
             _armedSinceB = -1d;
             _readyA = false;
             _readyB = false;
+            _forceA = false;
+            _forceB = false;
+        }
+
+        /// <summary>
+        /// Latch this deck. The next Tick keeps it ready while it is loaded and not playing,
+        /// even if it is not queued. Playing or unloading clears the latch.
+        /// </summary>
+        public void ForceReady(DeckId deck)
+        {
+            if (deck == DeckId.A)
+                _forceA = true;
+            else
+                _forceB = true;
         }
 
         public void Tick(MusicClock clock, DeckId deck, bool loaded, bool queued, bool playing)
@@ -26,7 +43,21 @@ namespace DeckRogue.Core.Run
             if (clock == null)
                 return;
 
-            if (playing || !loaded || !queued)
+            if (playing || !loaded)
+            {
+                SetArmedSince(deck, -1d);
+                SetReady(deck, false);
+                SetForced(deck, false);
+                return;
+            }
+
+            if (IsForced(deck))
+            {
+                SetReady(deck, true);
+                return;
+            }
+
+            if (!queued)
             {
                 SetArmedSince(deck, -1d);
                 SetReady(deck, false);
@@ -67,6 +98,19 @@ namespace DeckRogue.Core.Run
                 _readyA = ready;
             else
                 _readyB = ready;
+        }
+
+        private bool IsForced(DeckId deck)
+        {
+            return deck == DeckId.A ? _forceA : _forceB;
+        }
+
+        private void SetForced(DeckId deck, bool forced)
+        {
+            if (deck == DeckId.A)
+                _forceA = forced;
+            else
+                _forceB = forced;
         }
     }
 }

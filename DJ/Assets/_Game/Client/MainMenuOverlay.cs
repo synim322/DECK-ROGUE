@@ -1,3 +1,4 @@
+using DeckRogue.Core;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -106,7 +107,7 @@ namespace DeckRogue.Client
                 Palette.InkShadow,
                 new Vector2(0f, 0.38f),
                 new Vector2(1f, 1f));
-            brandShadow.fontStyle = FontStyle.Bold;
+            ShellUi.UseWeight(brandShadow, FontStyle.Bold);
             RectTransform shadowRect = brandShadow.rectTransform;
             shadowRect.offsetMin = new Vector2(3f, -3f);
             shadowRect.offsetMax = new Vector2(3f, -3f);
@@ -120,12 +121,12 @@ namespace DeckRogue.Client
                 Palette.Ink,
                 new Vector2(0f, 0.38f),
                 new Vector2(1f, 1f));
-            brand.fontStyle = FontStyle.Bold;
+            ShellUi.UseWeight(brand, FontStyle.Bold);
 
             ShellUi.Label(
                 brandHost.transform,
                 "Tag",
-                "night club · mix the run",
+                Locale.Pick("night club · mix the run", "ночной клуб · своди ночь"),
                 26,
                 TextAnchor.UpperCenter,
                 Palette.InkMuted,
@@ -135,19 +136,43 @@ namespace DeckRogue.Client
             GameSaveService save = GameSaveService.Ensure();
             bool canLoad = save.HasResumableCheckpoint;
 
-            // Primary CTA — one job; secondary quieter.
-            ShellUi.Button(
-                root,
-                "StartRun",
-                "START RUN",
-                36,
-                new Vector2(0.28f, canLoad ? 0.36f : 0.30f),
-                new Vector2(0.72f, canLoad ? 0.48f : 0.42f),
-                Palette.CtaFace,
-                Palette.CtaHover,
-                Palette.CtaPress,
-                Palette.Ink,
-                () => StartRun());
+            // Primary CTA — resume the open night; a new night is the quieter wipe.
+            if (canLoad)
+            {
+                string place = save.Document != null && save.Document.Checkpoint != null
+                    ? save.Document.Checkpoint.PlaceLine()
+                    : "";
+                string loadCaption = string.IsNullOrEmpty(place)
+                    ? Locale.Pick("CONTINUE", "ПРОДОЛЖИТЬ")
+                    : Locale.Pick("CONTINUE", "ПРОДОЛЖИТЬ") + "\n" + place;
+                ShellUi.Button(
+                    root,
+                    "LoadRun",
+                    loadCaption,
+                    string.IsNullOrEmpty(place) ? 36 : 22,
+                    new Vector2(0.28f, 0.36f),
+                    new Vector2(0.72f, 0.48f),
+                    Palette.CtaFace,
+                    Palette.CtaHover,
+                    Palette.CtaPress,
+                    Palette.Ink,
+                    LoadRun);
+            }
+            else
+            {
+                ShellUi.Button(
+                    root,
+                    "StartRun",
+                    Locale.Pick("START RUN", "НАЧАТЬ НОЧЬ"),
+                    36,
+                    new Vector2(0.28f, 0.30f),
+                    new Vector2(0.72f, 0.42f),
+                    Palette.CtaFace,
+                    Palette.CtaHover,
+                    Palette.CtaPress,
+                    Palette.Ink,
+                    () => StartRun());
+            }
 
             Image accentBar = ShellUi.Panel(
                 root,
@@ -158,28 +183,24 @@ namespace DeckRogue.Client
 
             if (canLoad)
             {
-                string place = save.Document != null && save.Document.Checkpoint != null
-                    ? save.Document.Checkpoint.PlaceLine()
-                    : "";
-                string loadCaption = string.IsNullOrEmpty(place) ? "CONTINUE" : "CONTINUE\n" + place;
                 ShellUi.Button(
                     root,
-                    "LoadRun",
-                    loadCaption,
-                    string.IsNullOrEmpty(place) ? 30 : 22,
+                    "StartRun",
+                    Locale.Pick("NEW NIGHT", "НОВАЯ НОЧЬ"),
+                    30,
                     new Vector2(0.30f, 0.22f),
                     new Vector2(0.70f, 0.342f),
                     Palette.SecondaryFace,
                     Palette.SecondaryHover,
                     Palette.SecondaryPress,
                     Palette.Ink,
-                    LoadRun);
+                    () => StartRun());
             }
 
             ShellUi.Button(
                 root,
                 "Settings",
-                "Settings",
+                Locale.Pick("Settings", "Настройки"),
                 30,
                 new Vector2(0.32f, canLoad ? 0.125f : 0.18f),
                 new Vector2(0.68f, canLoad ? 0.205f : 0.27f),
@@ -192,7 +213,7 @@ namespace DeckRogue.Client
             ShellUi.Button(
                 root,
                 "Quit",
-                "Quit",
+                Locale.Pick("Quit", "Выход"),
                 26,
                 new Vector2(0.38f, 0.04f),
                 new Vector2(0.62f, canLoad ? 0.11f : 0.15f),
@@ -207,7 +228,7 @@ namespace DeckRogue.Client
                 ShellUi.Button(
                     root,
                     "Basement",
-                    "Подвал",
+                    Locale.Pick("Basement", "Подвал"),
                     26,
                     new Vector2(0.02f, 0.05f),
                     new Vector2(0.20f, 0.13f),
@@ -229,8 +250,10 @@ namespace DeckRogue.Client
             if (DayHubOverlay.EnterOnNextMenu)
             {
                 DayHubOverlay.EnterOnNextMenu = false;
-                DayHubOverlay.Mount();
+                DayHubOverlay.ReopenAtCenter();
             }
+
+            ShellUi.RepaintTexts();
         }
 
         /// <summary>
@@ -296,7 +319,9 @@ namespace DeckRogue.Client
             ShellUi.Label(
                 scene.transform,
                 "Poster",
-                "BASEMENT CIRCUIT · three floors + Signal",
+                Locale.Pick(
+                    "BASEMENT CIRCUIT · three floors + Signal",
+                    "ПОДВАЛЬНЫЙ КОНТУР · три этажа + Сигнал"),
                 18,
                 TextAnchor.MiddleCenter,
                 new Color(Palette.InkMuted.r, Palette.InkMuted.g, Palette.InkMuted.b, 0.55f),
@@ -332,7 +357,30 @@ namespace DeckRogue.Client
             if (root.Find("SettingsPanel") != null)
                 return;
             GameSaveService save = GameSaveService.Ensure();
-            new SettingsPanel(root, save.Document.Settings, null);
+            new SettingsPanel(root, save.Document.Settings, RemountAfterSettings);
+        }
+
+        private static void RemountAfterSettings()
+        {
+            bool hubOpen = GameObject.Find(DayHubOverlay.CanvasName) != null;
+            GameObject canvas = GameObject.Find(CanvasName);
+            if (canvas != null)
+            {
+                canvas.name = CanvasName + "_old";
+                Object.Destroy(canvas);
+            }
+
+            GameObject hub = GameObject.Find(DayHubOverlay.CanvasName);
+            if (hub != null)
+            {
+                hub.name = DayHubOverlay.CanvasName + "_old";
+                Object.Destroy(hub);
+            }
+
+            Mount();
+            if (hubOpen)
+                DayHubOverlay.Mount();
+            ShellUi.RepaintTexts();
         }
 
         private static void Quit()

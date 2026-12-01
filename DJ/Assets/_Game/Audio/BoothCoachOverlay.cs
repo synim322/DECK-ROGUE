@@ -1,5 +1,6 @@
 using System;
 using DeckRogue.Client;
+using DeckRogue.Core;
 using DeckRogue.Core.Run;
 using UnityEngine;
 using UnityEngine.UI;
@@ -50,10 +51,17 @@ namespace DeckRogue.Audio
         private readonly Button _advance;
         private readonly Text _advanceLabel;
         private readonly RectTransform _cardRect;
+        private readonly bool _allowSkip;
         private float _pulse;
 
         public BoothCoachOverlay(Transform parent, Action onAdvance, Action onSkip)
+            : this(parent, onAdvance, onSkip, true)
         {
+        }
+
+        public BoothCoachOverlay(Transform parent, Action onAdvance, Action onSkip, bool allowSkip)
+        {
+            _allowSkip = allowSkip;
             if (parent == null)
                 return;
 
@@ -76,8 +84,8 @@ namespace DeckRogue.Audio
             _frameLeft = Band(solid, "FrameLeft");
             _frameRight = Band(solid, "FrameRight");
 
-            _here = ShellUi.Label(_root.transform, "Here", "HERE", 18, TextAnchor.MiddleCenter, Accent, Vector2.zero, Vector2.one);
-            _here.fontStyle = FontStyle.Bold;
+            _here = ShellUi.Label(_root.transform, "Here", Locale.Pick("HERE", "СЮДА"), 18, TextAnchor.MiddleCenter, Accent, Vector2.zero, Vector2.one);
+            ShellUi.UseWeight(_here, FontStyle.Bold);
             _here.raycastTarget = false;
             _hereRect = _here.rectTransform;
             _hereRect.offsetMin = Vector2.zero;
@@ -97,16 +105,16 @@ namespace DeckRogue.Audio
             accent.raycastTarget = false;
             Anchor(accent.rectTransform, 0f, 0.94f, 1f, 1f);
 
-            _eyebrow = ShellUi.Label(card.transform, "Eyebrow", "FIRST NIGHT", 16, TextAnchor.MiddleLeft, Accent, new Vector2(0.06f, 0.78f), new Vector2(0.94f, 0.94f));
+            _eyebrow = ShellUi.Label(card.transform, "Eyebrow", Locale.Pick("FIRST NIGHT", "ПЕРВАЯ НОЧЬ"), 16, TextAnchor.MiddleLeft, Accent, new Vector2(0.06f, 0.78f), new Vector2(0.94f, 0.94f));
             _title = ShellUi.Label(card.transform, "Title", "", 26, TextAnchor.MiddleLeft, Ink, new Vector2(0.06f, 0.60f), new Vector2(0.94f, 0.80f));
-            _title.fontStyle = FontStyle.Bold;
+            ShellUi.UseWeight(_title, FontStyle.Bold);
             _body = ShellUi.Label(card.transform, "Body", "", 18, TextAnchor.UpperLeft, Muted, new Vector2(0.06f, 0.28f), new Vector2(0.94f, 0.62f));
             _body.verticalOverflow = VerticalWrapMode.Truncate;
 
             _advance = ShellUi.Button(
                 card.transform,
                 "Advance",
-                "NEXT",
+                Locale.Pick("NEXT", "ДАЛЕЕ"),
                 18,
                 new Vector2(0.52f, 0.06f),
                 new Vector2(0.94f, 0.24f),
@@ -119,20 +127,23 @@ namespace DeckRogue.Audio
                 });
             _advanceLabel = _advance.GetComponentInChildren<Text>();
 
-            ShellUi.Button(
-                card.transform,
-                "SkipLesson",
-                "Skip lesson",
-                16,
-                new Vector2(0.06f, 0.06f),
-                new Vector2(0.48f, 0.24f),
-                Quiet,
-                Muted,
-                () =>
-                {
-                    if (onSkip != null)
-                        onSkip();
-                });
+            if (allowSkip)
+            {
+                ShellUi.Button(
+                    card.transform,
+                    "SkipLesson",
+                    Locale.Pick("Skip lesson", "Пропустить урок"),
+                    16,
+                    new Vector2(0.06f, 0.06f),
+                    new Vector2(0.48f, 0.24f),
+                    Quiet,
+                    Muted,
+                    () =>
+                    {
+                        if (onSkip != null)
+                            onSkip();
+                    });
+            }
 
             _root.SetActive(false);
         }
@@ -173,10 +184,18 @@ namespace DeckRogue.Audio
             if (_body.text != card.Body)
                 _body.text = card.Body;
 
-            string action = card.RequiresAction ? "Skip step" : "NEXT";
-            if (_advanceLabel != null && _advanceLabel.text != action)
-                _advanceLabel.text = action;
-            PaintAdvance(card.RequiresAction);
+            bool showAdvance = _allowSkip || !card.RequiresAction;
+            if (_advance != null && _advance.gameObject.activeSelf != showAdvance)
+                _advance.gameObject.SetActive(showAdvance);
+            if (showAdvance)
+            {
+                string action = card.RequiresAction
+                    ? Locale.Pick("Skip step", "Пропустить шаг")
+                    : Locale.Pick("NEXT", "ДАЛЕЕ");
+                if (_advanceLabel != null && _advanceLabel.text != action)
+                    _advanceLabel.text = action;
+                PaintAdvance(card.RequiresAction);
+            }
 
             Rect hole;
             bool hasHole = TryHole(target, out hole);
@@ -406,7 +425,14 @@ namespace DeckRogue.Audio
 
         private static string Eyebrow(CoachCard card)
         {
-            return "FIRST NIGHT  ·  " + card.Number.ToString() + " / " + card.Count.ToString();
+            string name = card.Spotlight == CoachSpotlight.Filter
+                || card.Spotlight == CoachSpotlight.Stems
+                || card.Spotlight == CoachSpotlight.Loop
+                || card.Spotlight == CoachSpotlight.Cue
+                || card.Spotlight == CoachSpotlight.HardCut
+                ? Locale.Pick("NEW DECK", "НОВАЯ ДЕКА")
+                : Locale.Pick("FIRST NIGHT", "ПЕРВАЯ НОЧЬ");
+            return name + "  ·  " + card.Number.ToString() + " / " + card.Count.ToString();
         }
 
         private static Sprite Solid()

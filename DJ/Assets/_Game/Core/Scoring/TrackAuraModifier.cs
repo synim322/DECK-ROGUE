@@ -42,88 +42,14 @@ namespace DeckRogue.Core.Scoring
         private static double HypeAdjustment(TrackMood mood, ScoreEvent scoreEvent)
         {
             ScoreKind kind = scoreEvent.Kind;
-            if (mood == TrackMood.AmberBloom)
-            {
-                if (kind == ScoreKind.CleanTransition
-                    || kind == ScoreKind.CleanPrepTransition
-                    || kind == ScoreKind.Drop)
-                    return 3d;
-                if (kind == ScoreKind.BassConflict)
-                    return -3d;
+            if (mood == TrackMood.GlassRain
+                || mood == TrackMood.VoidStatic
+                || mood == TrackMood.AmberBloom
+                || mood == TrackMood.RedlineSiren
+                || mood == TrackMood.VelvetHush
+                || mood == TrackMood.Hardline
+                || mood == TrackMood.SaltChrome)
                 return 0d;
-            }
-
-            if (mood == TrackMood.VoidStatic)
-            {
-                if (kind == ScoreKind.MissedTransition
-                    || kind == ScoreKind.LateLoad
-                    || kind == ScoreKind.DeadAir)
-                {
-                    if (scoreEvent.HypeDelta < 0d)
-                        return -scoreEvent.HypeDelta;
-                    return 0d;
-                }
-
-                if (kind == ScoreKind.CleanTransition
-                    || kind == ScoreKind.CleanPrepTransition
-                    || kind == ScoreKind.Drop)
-                    return -3d;
-                return 0d;
-            }
-
-            if (mood == TrackMood.GlassRain)
-            {
-                if (kind == ScoreKind.FilterPhrase
-                    || kind == ScoreKind.StemPunch
-                    || kind == ScoreKind.LoopSnap)
-                    return 3d;
-                if (kind == ScoreKind.Fuss || kind == ScoreKind.HotSwapFumble)
-                    return -3d;
-                return 0d;
-            }
-
-            if (mood == TrackMood.RedlineSiren)
-            {
-                if (kind == ScoreKind.Drop)
-                    return 5d;
-                if (kind == ScoreKind.StaleGroove || kind == ScoreKind.PhraseDecay)
-                    return -3d;
-                return 0d;
-            }
-
-            if (mood == TrackMood.VelvetHush)
-            {
-                if (kind == ScoreKind.PhraseDecay || kind == ScoreKind.StaleGroove)
-                {
-                    if (scoreEvent.HypeDelta < 0d)
-                        return -scoreEvent.HypeDelta;
-                    return 0d;
-                }
-
-                if (kind == ScoreKind.Drop)
-                    return -3d;
-                return 0d;
-            }
-
-            if (mood == TrackMood.Hardline)
-            {
-                if (kind == ScoreKind.Drop)
-                    return 4d;
-                if (kind == ScoreKind.StemPunch)
-                    return 3d;
-                if (kind == ScoreKind.BassConflict)
-                    return -4d;
-                return 0d;
-            }
-
-            if (mood == TrackMood.SaltChrome)
-            {
-                if (kind == ScoreKind.CleanTransition || kind == ScoreKind.BassHandoff)
-                    return 3d;
-                if (kind == ScoreKind.MissedTransition)
-                    return -3d;
-                return 0d;
-            }
 
             if (mood == TrackMood.PrismChoir)
             {

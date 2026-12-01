@@ -2,29 +2,34 @@ using System;
 
 namespace GenerateTestLoops.Tracks
 {
+    /// <summary>
+    /// Neon Pulse. Test loop only, not a licensed release.
+    /// Bright closed-hat pulse and backbeat in PERC, bouncy bass in LOW,
+    /// a short square entrance in MUSIC. 120 BPM, eight bars, A minor.
+    /// </summary>
     internal static class NeonPulse
     {
         public static void Render(double[] low, double[] perc, double[] music)
         {
-            int[] intervals = { 0, 7, 3, 7 };
             for (int bar = 0; bar < LoopKit.Bars; bar++)
             {
                 LoopKit.Chord chord = LoopKit.Bar(bar);
-                double bassVel = 0.62d * LoopKit.Lift(bar);
+                double lift = LoopKit.Lift(bar);
+                double bassVel = 0.74d * lift;
 
                 for (int beat = 0; beat < 4; beat++)
-                    LoopKit.Kick(low, LoopKit.At(bar, beat * 4, false), 52d, 0.95d);
+                    LoopKit.Kick(perc, LoopKit.At(bar, beat * 4, false), 52d, 0.78d);
 
                 LoopKit.Bass(low, LoopKit.At(bar, 0, false), chord.Root, 0.15d, bassVel, 0);
-                LoopKit.Bass(low, LoopKit.At(bar, 6, false), chord.Third, 0.15d, bassVel, 0);
-                LoopKit.Bass(low, LoopKit.At(bar, 8, false), chord.Fifth, 0.15d, bassVel, 0);
-                LoopKit.Bass(low, LoopKit.At(bar, 12, false), chord.Root, 0.15d, bassVel, 0);
+                LoopKit.Bass(low, LoopKit.At(bar, 6, false), chord.Third, 0.12d, bassVel * 0.68d, 0);
+                LoopKit.Bass(low, LoopKit.At(bar, 8, false), chord.Fifth, 0.15d, bassVel * 0.86d, 0);
+                LoopKit.Bass(low, LoopKit.At(bar, 12, false), chord.Root, 0.12d, bassVel * 0.64d, 0);
 
                 for (int step = 0; step < LoopKit.StepsPerBar; step += 2)
                 {
                     int hatAt = LoopKit.At(bar, step, false);
                     bool offbeat = step == 2 || step == 6 || step == 10 || step == 14;
-                    double hatVel = offbeat ? 0.62d : 0.32d;
+                    double hatVel = offbeat ? 0.4d : 0.2d;
                     if (step == 14)
                         LoopKit.Hat(perc, hatAt, hatVel, true, 4500 + bar);
                     else
@@ -32,18 +37,31 @@ namespace GenerateTestLoops.Tracks
                 }
 
                 int clapSalt = 4100 + bar;
-                LoopKit.Clap(perc, LoopKit.At(bar, 4, false), 0.78d, clapSalt);
-                LoopKit.Clap(perc, LoopKit.At(bar, 12, false), 0.78d, clapSalt);
+                LoopKit.Clap(perc, LoopKit.At(bar, 4, false), 0.48d, clapSalt);
+                LoopKit.Clap(perc, LoopKit.At(bar, 12, false), 0.48d, clapSalt);
 
-                LoopKit.ChordStab(music, LoopKit.At(bar, 0, false), chord, 12, 0.35d, 1);
-                for (int n = 0; n < intervals.Length; n++)
-                {
-                    int midi = HookMidi(chord, intervals[n]);
-                    int noteAt = LoopKit.AtEighth(bar, n * 2);
-                    LoopKit.Square(music, noteAt, midi, 0.18d, 0.62d, 0.4d);
-                    Voice(music, noteAt, midi, 0.16d, 0.22d);
-                }
+                if (bar == 0 || bar == 4)
+                    Entrance(music, bar, chord);
+                else if (bar == 1 || bar == 5)
+                    Answer(music, bar, chord);
             }
+        }
+
+        private static void Entrance(double[] music, int bar, LoopKit.Chord chord)
+        {
+            LoopKit.ChordStab(music, LoopKit.AtEighth(bar, 2), chord, 12, 0.14d, 1);
+            int fifth = HookMidi(chord, 7);
+            int at = LoopKit.AtEighth(bar, 5);
+            LoopKit.Square(music, at, fifth, 0.12d, 0.16d, 0.32d);
+            Voice(music, at, fifth, 0.1d, 0.06d);
+        }
+
+        private static void Answer(double[] music, int bar, LoopKit.Chord chord)
+        {
+            int third = HookMidi(chord, 3);
+            int at = LoopKit.AtEighth(bar, 2);
+            LoopKit.Square(music, at, third, 0.1d, 0.08d, 0.28d);
+            Voice(music, at, third, 0.08d, 0.04d);
         }
 
         private static int HookMidi(LoopKit.Chord chord, int interval)

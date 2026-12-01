@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Globalization;
 using DeckRogue.Client;
+using DeckRogue.Core;
 using DeckRogue.Core.Audio;
 using DeckRogue.Core.Meta;
 using DeckRogue.Core.Music;
@@ -33,17 +34,12 @@ namespace DeckRogue.Audio
         private DeckScheduler _scheduler;
         private DeckMixer _mixer;
         private SetJudge _judge;
+        private readonly CrowdLadder _crowd = new CrowdLadder();
         private Act1RunDirector _act1;
         private ClubRequestDirector _requests;
         private int _runSeed;
         private RunDeckLock _deckLock;
         private string _envelopeNote = "";
-        /// <summary>
-        /// One-shot: the first finished club of this booth visit still owes the basement door.
-        /// Cleared when that win leaves for the basement, or when Again starts another night.
-        /// <see cref="SaveGameDocument.HubUnlocked"/> stays open either way.
-        /// </summary>
-        private bool _hubBornThisSession;
         private int _seedSalt;
         private readonly ScoreChange[] _scores = new ScoreChange[8];
         private DeckRack _rack;
@@ -68,7 +64,7 @@ namespace DeckRogue.Audio
         private readonly DeckPresence _presence = new DeckPresence();
         private DeckId _selected = DeckId.A;
         private DeckId _armed = DeckId.A;
-        private bool _armCut;
+        private bool _consoleChosen;
         private string _line = "";
         private bool _scoreLine;
         private int _hallCue;
@@ -87,13 +83,18 @@ namespace DeckRogue.Audio
         private PauseMenuPanel _pauseMenu;
         private StoryBeatPanel _clubStory;
         private int _storyClubIndex = -1;
+        private bool _betweenClub;
+        private int _doorStoryRead = -1;
         private FirstNightCoach _coach;
         private BoothCoachOverlay _coachUi;
+        private CoachLesson _coachLesson;
         private bool _coachGateChecked;
         private bool _coachCratePicked;
         private bool _coachMixMoved;
+        private bool _coachLoopEngaged;
+        private bool _coachCueArmed;
+        private bool _coachHardCut;
         private bool _coachAck;
-        private bool _coachSkip;
 
         /// <summary>Two bars at 4/4 — hall keeps dancing after a scored action.</summary>
         private const int ImpulseHoldBeats = 8;
@@ -156,21 +157,18 @@ namespace DeckRogue.Audio
 
             SaveGameDocument document = save.Document ?? SaveGameDocument.CreateDefault();
             bool restored = checkpoint != null && checkpoint.CanResume && _act1.TryRestore(checkpoint);
-            if (restored && DeckCatalog.IsDeck(checkpoint.DeckId))
-                _deckLock = RunDeckLock.FromId(checkpoint.DeckId);
-            else
-                _deckLock = new RunDeckLock(document);
+            _deckLock = RunDeckLock.ForVisit(document, restored ? checkpoint.DeckId : null);
 
             if (restored)
             {
                 _alignJudge = true;
                 string place = checkpoint.PlaceLine();
                 SetMessage(string.IsNullOrEmpty(place)
-                    ? "Loaded: " + _act1.CurrentClub.Id + "."
-                    : "Loaded: " + place + ".");
+                    ? Locale.Pick("Loaded: ", "Загружено: ") + CampaignCatalog.DisplayName(_act1.CurrentClub.Id) + "."
+                    : Locale.Pick("Loaded: ", "Загружено: ") + place + ".");
             }
             else if (resume)
-                SetMessage("Save not found — starting a new run.");
+                SetMessage(Locale.Pick("Save not found — starting a new run.", "Сохранение не найдено — новая ночь."));
 
             _requests = new ClubRequestDirector(_runSeed);
             _rack = new DeckRack();
@@ -203,7 +201,12 @@ namespace DeckRogue.Audio
                 amount => SetLine(DeckId.B, amount));
             _hud.SetSecondaryRunAction(RestartRun);
             _hud.SetPauseAction(TogglePauseMenu);
+            _hud.SetDeckFocus(() => FocusDeck(DeckId.A), () => FocusDeck(DeckId.B));
+            _hud.SetCueAction(CueWaitingDeck);
+            _hud.SetHardCutAction(CutCrossfader);
+            _hud.SetConsoleSelectAction(SelectConsole);
             _hud.ApplyDeckKit(_deckLock.Kit);
+            _hud.SetWornConsole(ConsoleTitle(WornDeckId()));
             _ready = LoadLibrary();
             ApplyCrossfader(0f);
             EnsureEventSystem();
@@ -242,7 +245,6 @@ namespace DeckRogue.Audio
             _backend.Tick();
             ReleaseStoppedDeck(DeckId.A);
             ReleaseStoppedDeck(DeckId.B);
-            _armCut = false;
             ApplyPhraseLoads();
             ApplyBarCues();
             PollKeys();
@@ -261,26 +263,26 @@ namespace DeckRogue.Audio
             if (!_coachGateChecked)
             {
                 _coachGateChecked = true;
-                if (ShouldRunFirstNightCoach())
+                CoachLesson lesson;
+                if (ShouldRunFirstNightCoach(out lesson))
                 {
-                    _coach = new FirstNightCoach();
+                    _coachLesson = lesson;
+                    _coachMixMoved = false;
+                    _coachLoopEngaged = false;
+                    _coachCueArmed = false;
+                    _coachHardCut = false;
+                    _coachAck = false;
+                    _coach = new FirstNightCoach(lesson);
                     _coachUi = new BoothCoachOverlay(
                         _hud.OverlayRoot,
                         () => _coachAck = true,
-                        () => _coachSkip = true);
+                        null,
+                        false);
                 }
             }
 
             if (_coach == null || _coachUi == null)
                 return;
-
-            if (_coachSkip)
-            {
-                _coach.Skip();
-                _coachSkip = false;
-                CompleteFirstNightCoach(persist: true);
-                return;
-            }
 
             bool story = _clubStory != null && _clubStory.IsOpen;
             bool inBooth = _act1 != null
@@ -303,6 +305,9 @@ namespace DeckRogue.Audio
             signals.Crossfader = _mixer != null ? (float)_mixer.Crossfader : 0f;
             signals.BassKilled = _mixer != null && (_mixer.IsBassKilled(DeckId.A) || _mixer.IsBassKilled(DeckId.B));
             signals.MixMoved = _coachMixMoved;
+            signals.LoopEngaged = _coachLoopEngaged;
+            signals.CueArmed = _coachCueArmed;
+            signals.HardCut = _coachHardCut;
             signals.Acknowledged = _coachAck;
             _coachAck = false;
 
@@ -329,23 +334,37 @@ namespace DeckRogue.Audio
             _coachUi.Tick(Time.unscaledDeltaTime);
         }
 
-        private bool ShouldRunFirstNightCoach()
+        private bool ShouldRunFirstNightCoach(out CoachLesson lesson)
         {
+            lesson = CoachLesson.Starter;
             if (_act1 == null || _hud == null || _hud.OverlayRoot == null)
-                return false;
-            if (_act1.Readout.ClubIndex != 0 || _act1.Readout.IsBoss)
                 return false;
 
             GameSaveService save = GameSaveService.Ensure();
-            if (save.Document != null
-                && save.Document.Settings != null
-                && save.Document.Settings.BoothCoachCompleted)
-                return false;
-            return true;
+            SettingsData settings = save.Document != null ? save.Document.Settings : null;
+            bool starterPending = (settings == null || !settings.BoothCoachCompleted)
+                && _act1.Readout.ClubIndex == 0
+                && !_act1.Readout.IsBoss;
+            DeckKit kit = _deckLock != null ? _deckLock.Kit : default(DeckKit);
+            bool filterDone = settings != null && settings.FilterCoachCompleted;
+            bool stemsDone = settings != null && settings.StemsCoachCompleted;
+            bool loopDone = settings != null && settings.LoopCoachCompleted;
+            bool cueDone = settings != null && settings.CueCoachCompleted;
+            bool hardCutDone = settings != null && settings.HardCutCoachCompleted;
+            return FirstNightCoach.TryNextLesson(
+                kit,
+                starterPending,
+                filterDone,
+                stemsDone,
+                loopDone,
+                cueDone,
+                hardCutDone,
+                out lesson);
         }
 
         private void CompleteFirstNightCoach(bool persist)
         {
+            CoachLesson lesson = _coachLesson;
             if (_coachUi != null)
             {
                 _coachUi.Dismiss();
@@ -353,8 +372,24 @@ namespace DeckRogue.Audio
             }
 
             _coach = null;
-            if (persist)
-                GameSaveService.Ensure().MarkTutorialCompletedOnFirstRun();
+            if (!persist)
+                return;
+
+            GameSaveService save = GameSaveService.Ensure();
+            if (lesson == CoachLesson.Filter)
+                save.MarkFilterCoachCompleted();
+            else if (lesson == CoachLesson.Stems)
+                save.MarkStemsCoachCompleted();
+            else if (lesson == CoachLesson.Loop)
+                save.MarkLoopCoachCompleted();
+            else if (lesson == CoachLesson.Cue)
+                save.MarkCueCoachCompleted();
+            else if (lesson == CoachLesson.HardCut)
+                save.MarkHardCutCoachCompleted();
+            else
+                save.MarkTutorialCompletedOnFirstRun();
+
+            _coachGateChecked = false;
         }
 
         private void OnDestroy()
@@ -377,11 +412,25 @@ namespace DeckRogue.Audio
         private bool LoadLibrary()
         {
             RefreshClubRecords();
+            // Campaign night: crate is full, both platters stay empty. The player taps a disc.
+            if (_act1 != null)
+            {
+                bool found = _playable.Count > 0;
+                SetMessage(found
+                    ? Locale.Pick(
+                        "Platters are empty. Tap a disc to put a record on.",
+                        "Тарелки пустые. Нажми диск, чтобы поставить пластинку.")
+                    : Locale.Pick("No playable stems.", "Нет играющих полос."));
+                return found;
+            }
+
             TrackDefinition a = _records.Count > 0 ? _records[0] : null;
             TrackDefinition b = _records.Count > 1 ? _records[1] : a;
             bool loaded = a != null && Place(DeckId.A, a, false);
             loaded &= b != null && Place(DeckId.B, b, false);
-            SetMessage(loaded ? "Tap a disc for club records. START puts it on air." : "No playable stems.");
+            SetMessage(loaded
+                ? Locale.Pick("Tap a disc for club records. START puts it on air.", "Нажми диск — пластинки клуба. СТАРТ выводит в эфир.")
+                : Locale.Pick("No playable stems.", "Нет играющих полос."));
             return loaded;
         }
 
@@ -540,18 +589,18 @@ namespace DeckRogue.Audio
 
         private void Engage(DeckId deck)
         {
+            NoteDeckTouched();
             _selected = deck;
-            _armCut = false;
             if (IsInTheMix(deck))
             {
-                SetMessage(deck + " stays where the fader left it.");
+                SetMessage(deck + Locale.Pick(" stays where the fader left it.", " остаётся, где фейдер её оставил."));
                 return;
             }
 
             _armed = deck;
             if (_scheduler.IsActive(deck))
             {
-                SetMessage(deck + " is coming in on the fader.");
+                SetMessage(deck + Locale.Pick(" is coming in on the fader.", " входит по фейдеру."));
                 return;
             }
 
@@ -565,8 +614,17 @@ namespace DeckRogue.Audio
             return _time.Now >= start;
         }
 
+        private void FocusDeck(DeckId deck)
+        {
+            _selected = deck;
+            SetMessage(deck + Locale.Pick(
+                " takes the next pick from the list.",
+                " примет следующую пластинку из списка."));
+        }
+
         private void Cycle(DeckId deck)
         {
+            NoteDeckTouched();
             if (!_ready)
                 return;
 
@@ -576,22 +634,21 @@ namespace DeckRogue.Audio
                 _coachCratePicked = true;
             if (next == null)
             {
-                SetMessage("No playable records in the crate.");
+                SetMessage(Locale.Pick("No playable records in the crate.", "В ящике нет играющих пластинок."));
                 return;
             }
 
-            _armCut = false;
             if (_scheduler.IsActive(deck))
             {
                 QueueBarCue(deck, next.Id);
-                SetMessage(deck + ": " + next.DisplayName + " on the next bar. Fader stays.");
+                SetMessage(deck + ": " + next.DisplayName + Locale.Pick(" on the next bar. Fader stays.", " на следующем такте. Фейдер на месте."));
                 return;
             }
 
             if (!Place(deck, next, false))
                 return;
 
-            SetMessage(deck + ": " + next.DisplayName + " cued. It waits for the fader.");
+            SetMessage(deck + ": " + next.DisplayName + Locale.Pick(" cued. It waits for the fader.", " на кью. Ждёт фейдер."));
         }
 
         private TrackDefinition NextCrateTrack(DeckId deck)
@@ -654,10 +711,11 @@ namespace DeckRogue.Audio
             _coachCratePicked = true;
 
             bool performing = _act1.Readout.Phase == RunPhase.Performing;
-            if (performing)
+            bool platterEmpty = _rack.Loaded(_selected) == null;
+            if (performing && !platterEmpty)
             {
                 _phraseLoad.QueueLoad(_selected, track.Id);
-                SetMessage(_selected + ": " + track.DisplayName + " at phrase boundary.");
+                SetMessage(_selected + ": " + track.DisplayName + Locale.Pick(" at phrase boundary.", " на границе фразы."));
                 return;
             }
 
@@ -724,7 +782,7 @@ namespace DeckRogue.Audio
             }
 
             Place(deck, track, false);
-            SetMessage(deck + ": " + track.DisplayName + " cued.");
+            SetMessage(deck + ": " + track.DisplayName + Locale.Pick(" cued.", " на кью."));
         }
 
         private int CurrentBar()
@@ -761,7 +819,7 @@ namespace DeckRogue.Audio
             if (!_rack.TryLoad(deck, track, _scheduler.IsActive(deck), out reason))
             {
                 if (announce)
-                    SetMessage(deck + " is still playing. Stop it first.");
+                    SetMessage(deck + Locale.Pick(" is still playing. Stop it first.", " ещё играет. Сначала стоп."));
                 return false;
             }
 
@@ -847,18 +905,19 @@ namespace DeckRogue.Audio
 
         private bool StartDeck(DeckId deck)
         {
+            NoteDeckTouched();
             _selected = deck;
             if (!_ready)
                 return false;
             if (_rack.Loaded(deck) == null)
             {
-                SetMessage(deck + ": load a record first.");
+                SetMessage(deck + Locale.Pick(": load a record first.", ": сначала поставь пластинку."));
                 return false;
             }
 
             if (_scheduler.IsActive(deck))
             {
-                SetMessage(deck + " is already playing.");
+                SetMessage(deck + Locale.Pick(" is already playing.", " уже играет."));
                 return false;
             }
 
@@ -869,48 +928,52 @@ namespace DeckRogue.Audio
                 ScheduleResult result = _scheduler.TryScheduleStart(deck, commandId, MusicalBoundary.Bar, now);
                 if (!result.Accepted)
                 {
-                    SetMessage(deck + ": " + result.Reason);
+                    SetMessage(deck + ": " + UiSpeech.Fault(result.Reason));
                     return false;
                 }
 
                 DeckStartStatus status = _backend.TryStartDeck(deck, result.StartAudioTime);
                 if (status == DeckStartStatus.Started)
                 {
-                    SetMessage(deck + " starts on the next bar.");
+                    SetMessage(deck + Locale.Pick(" starts on the next bar.", " стартует на следующем такте."));
                     return true;
                 }
 
                 _scheduler.MarkStopped(deck);
                 if (status != DeckStartStatus.TimeInThePast)
                 {
-                    SetMessage(deck + ": " + status);
+                    SetMessage(deck + ": " + UiSpeech.Fault(status.ToString()));
                     return false;
                 }
             }
 
-            SetMessage(deck + ": could not schedule into the future.");
+            SetMessage(deck + Locale.Pick(": could not schedule into the future.", ": не удалось поставить вперёд."));
             return false;
         }
 
         private void StopDeck(DeckId deck)
         {
+            NoteDeckTouched();
             if (!_scheduler.IsActive(deck))
             {
-                SetMessage(deck + " is silent.");
+                SetMessage(deck + Locale.Pick(" is silent.", " молчит."));
                 return;
             }
 
             _backend.BeginStop(deck);
-            SetMessage(deck + " fading out.");
+            SetMessage(deck + Locale.Pick(" fading out.", " затихает."));
         }
 
         private void ToggleBass(DeckId deck)
         {
+            NoteDeckTouched();
             bool killed = !_mixer.IsBassKilled(deck);
             if (!_mixer.TryApply(MixerCommand.BassKill(++_commandId, deck, killed)))
                 return;
             PushGains();
-            SetMessage(deck + (killed ? ": bass muted." : ": bass back in the mix."));
+            SetMessage(deck + (killed
+                ? Locale.Pick(": bass muted.", ": бас заглушен.")
+                : Locale.Pick(": bass back in the mix.", ": бас снова в миксе.")));
         }
 
         private BoothSnapshot Capture()
@@ -946,13 +1009,13 @@ namespace DeckRogue.Audio
             if (_act1 != null)
                 RunChrome.ApplyAct1(ref snapshot, act1, cueReady, _lastScoreKind, crateCount);
 
-            if (_hubBornThisSession && act1.Phase == RunPhase.Result)
-                snapshot.RunAction = "В подвал";
-
-            bool reward = act1.Phase == RunPhase.Reward;
-            if (reward)
+            bool reward = act1.Phase == RunPhase.Reward && !_betweenClub;
+            bool trackPicked = reward && !string.IsNullOrEmpty(act1.ChosenTrackId);
+            if (reward && !trackPicked)
                 snapshot.RunAction = "";
-            snapshot.ShowReward = reward;
+            else if (trackPicked)
+                snapshot.RunAction = Locale.Pick("To the day", "В день");
+            snapshot.ShowReward = reward && !trackPicked;
             snapshot.OfferA = act1.OfferedTrack0 ?? "";
             snapshot.OfferB = act1.OfferedTrack1 ?? "";
             snapshot.OfferC = act1.OfferedTrack2 ?? "";
@@ -960,13 +1023,14 @@ namespace DeckRogue.Audio
             snapshot.OfferBTitle = TrackTitle(snapshot.OfferB);
             snapshot.OfferCTitle = TrackTitle(snapshot.OfferC);
 
-            snapshot.CrateLabel = "RECORDS";
+            snapshot.CrateLabel = Locale.Pick("RECORDS", "ПЛАСТИНКИ");
+            snapshot.CrateLoadsB = _selected == DeckId.B;
             snapshot.CrateSlots = _recordLabels;
             snapshot.CueReadyA = _cueReady.IsCueReady(DeckId.A);
             snapshot.CueReadyB = _cueReady.IsCueReady(DeckId.B);
             snapshot.QueuedLoadLabel = PendingLoadLabel();
             snapshot.ClubRequestLabel = _requests != null && _requests.IsActive
-                ? "Prep B"
+                ? Locale.Pick("Prep B", "Готовь B")
                 : "";
 
             snapshot.HeldUpgrade = "";
@@ -992,6 +1056,26 @@ namespace DeckRogue.Audio
             snapshot.A.DimBassRim = false;
             snapshot.B.DimBassRim = false;
             snapshot.DominantTrackId = DominantAudibleTrackId();
+            if (_act1 != null && act1.Phase == RunPhase.Performing)
+            {
+                int heads = _crowd.Heads;
+                snapshot.CrowdHeads = heads < 1 ? 1 : heads;
+            }
+
+            snapshot.DominantBassHeard = DominantLowAudible();
+            float fader = _mixer != null ? (float)_mixer.Crossfader : 0f;
+            if (float.IsNaN(fader) || float.IsInfinity(fader))
+                fader = 0f;
+            if (fader < 0f)
+                fader = 0f;
+            if (fader > 1f)
+                fader = 1f;
+            snapshot.AisleOccupancy = fader >= 0.5f ? fader : 1f - fader;
+            snapshot.BassClash = _mixer != null
+                && IsAudible(DeckId.A)
+                && IsAudible(DeckId.B)
+                && _mixer.StemGain(DeckId.A, StemId.Low) > 0.45d
+                && _mixer.StemGain(DeckId.B, StemId.Low) > 0.45d;
             if (_envelopeNote.Length > 0
                 && (act1.Phase == RunPhase.Result || act1.Phase == RunPhase.FinalResult))
             {
@@ -1078,7 +1162,7 @@ namespace DeckRogue.Audio
             for (int i = 0; i < count; i++)
                 parts[i] = ShortName(_records[_pageStart + i].DisplayName);
             if (paged)
-                parts[RecordPageSize] = "More >";
+                parts[RecordPageSize] = Locale.Pick("More >", "Ещё >");
             return string.Join("|", parts);
         }
 
@@ -1103,10 +1187,10 @@ namespace DeckRogue.Audio
             if (!hasA && !hasB)
                 return "";
             if (hasA && hasB)
-                return "LOAD A/B → phrase boundary";
+                return Locale.Pick("LOAD A/B → phrase boundary", "ЗАГРУЗКА A/B → граница фразы");
             if (hasA)
-                return "LOAD A → phrase boundary";
-            return "LOAD B → phrase boundary";
+                return Locale.Pick("LOAD A → phrase boundary", "ЗАГРУЗКА A → граница фразы");
+            return Locale.Pick("LOAD B → phrase boundary", "ЗАГРУЗКА B → граница фразы");
         }
 
         private DeckReadout Readout(DeckId deck)
@@ -1114,13 +1198,13 @@ namespace DeckRogue.Audio
             var readout = new DeckReadout();
             readout.BassKilled = _mixer.IsBassKilled(deck);
             readout.Selected = deck == DeckId.A ? _mixer.Crossfader <= 0.5d : _mixer.Crossfader >= 0.5d;
-            readout.State = "EMPTY";
+            readout.State = Locale.Pick("EMPTY", "ПУСТО");
             readout.Loop = "loop " + _scheduler.GetLoopLengthBars(deck);
             TrackDefinition track = _rack.Loaded(deck);
             if (track != null)
             {
                 readout.TrackName = track.DisplayName;
-                readout.Detail = track.Genre + " · " + track.Mood;
+                readout.Detail = UiSpeech.Genre(track.Genre) + " · " + UiSpeech.Mood(track.Mood);
             }
 
             if (!_scheduler.IsActive(deck))
@@ -1130,7 +1214,7 @@ namespace DeckRogue.Audio
             if (!_scheduler.TryGetStart(deck, out double start) || now < start)
             {
                 readout.Queued = true;
-                readout.State = "WAITING BAR";
+                readout.State = Locale.Pick("WAITING BAR", "ЖДЁТ ТАКТ");
                 return readout;
             }
 
@@ -1138,7 +1222,7 @@ namespace DeckRogue.Audio
             double length = track == null ? TrackDefinition.MvpLengthSeconds : track.LengthSeconds;
             int loop = _backend.CompletedLoops(deck, length, now) + 1;
             // Keep Loop as 1/2/4/8 mode for the LOOP toggle; count goes on State.
-            readout.State = "PLAYING · " + loop.ToString(CultureInfo.InvariantCulture);
+            readout.State = Locale.Pick("PLAYING · ", "ИГРАЕТ · ") + loop.ToString(CultureInfo.InvariantCulture);
             readout.SpinDegrees = (float)((now - start) / 2d * 360d);
             return readout;
         }
@@ -1156,9 +1240,59 @@ namespace DeckRogue.Audio
             PushGains();
         }
 
+        /// <summary>
+        /// Cue the loaded deck that is not the one on the air. Prefers the armed deck.
+        /// </summary>
+        private void CueWaitingDeck()
+        {
+            DeckId deck;
+            if (!TryCueDeck(out deck))
+                return;
+            _cueReady.ForceReady(deck);
+            _coachCueArmed = true;
+            SetMessage(deck + Locale.Pick(" on cue.", " на кью."));
+        }
+
+        private bool TryCueDeck(out DeckId deck)
+        {
+            if (IsWaitingDeck(_armed))
+            {
+                deck = _armed;
+                return true;
+            }
+
+            DeckId other = _armed == DeckId.A ? DeckId.B : DeckId.A;
+            if (IsWaitingDeck(other))
+            {
+                deck = other;
+                return true;
+            }
+
+            deck = default(DeckId);
+            return false;
+        }
+
+        private bool IsWaitingDeck(DeckId deck)
+        {
+            return _rack != null && _rack.Loaded(deck) != null && !IsAudible(deck);
+        }
+
+        /// <summary>Snap the crossfader to the other side through the slider path.</summary>
+        private void CutCrossfader()
+        {
+            float current = _mixer != null ? (float)_mixer.Crossfader : 0f;
+            float target = current >= 0.5f ? 0f : 1f;
+            if (_hud != null)
+                _hud.SetCrossfader(target);
+            if (_mixer != null && System.Math.Abs(_mixer.Crossfader - target) > 0.001d)
+                ApplyCrossfader(target);
+            _coachHardCut = true;
+        }
+
         /// <summary>Client API: low-pass amount 0..1 per deck (0 open, 1 fully filtered).</summary>
         public bool SetFilter(DeckId deck, float amount)
         {
+            NoteDeckTouched();
             if (!_mixer.TryApply(MixerCommand.Filter(++_commandId, deck, amount)))
                 return false;
             if (amount > 0.04f)
@@ -1170,6 +1304,7 @@ namespace DeckRogue.Audio
         /// <summary>Client API: percussion stem trim 0..1 (multiplies deck gain).</summary>
         public bool SetPerc(DeckId deck, float gain)
         {
+            NoteDeckTouched();
             if (!_mixer.TryApply(MixerCommand.PercGain(++_commandId, deck, gain)))
                 return false;
             if (System.Math.Abs(gain - 1f) > 0.04f)
@@ -1181,6 +1316,7 @@ namespace DeckRogue.Audio
         /// <summary>Client API: music stem trim 0..1 (multiplies deck gain).</summary>
         public bool SetMusic(DeckId deck, float gain)
         {
+            NoteDeckTouched();
             if (!_mixer.TryApply(MixerCommand.MusicGain(++_commandId, deck, gain)))
                 return false;
             if (System.Math.Abs(gain - 1f) > 0.04f)
@@ -1192,6 +1328,7 @@ namespace DeckRogue.Audio
         /// <summary>Client API: line channel fader 0..1 (multiplies deck gain).</summary>
         public bool SetLine(DeckId deck, float gain)
         {
+            NoteDeckTouched();
             if (!_mixer.TryApply(MixerCommand.LineGain(++_commandId, deck, gain)))
                 return false;
             if (System.Math.Abs(gain - 1f) > 0.04f)
@@ -1213,12 +1350,13 @@ namespace DeckRogue.Audio
 
         private void ToggleLoop(DeckId deck)
         {
+            NoteDeckTouched();
             LoopLengthMode next = LoopLength.Next(_scheduler.GetLoopLength(deck));
             if (!SetLoopLength(deck, next))
                 return;
-            _coachMixMoved = true;
+            _coachLoopEngaged = true;
             int bars = LoopLength.ToBars(next);
-            SetMessage(deck + ": loop " + bars.ToString(CultureInfo.InvariantCulture) + " bars.");
+            SetMessage(deck + Locale.Pick(": loop ", ": петля ") + bars.ToString(CultureInfo.InvariantCulture) + Locale.Pick(" bars.", " тактов."));
         }
 
         private void PushGains()
@@ -1243,6 +1381,7 @@ namespace DeckRogue.Audio
             if (_alignJudge)
             {
                 _judge = new SetJudge(_clock);
+                _crowd.Reset();
                 if (_act1 != null)
                     _judge.BeginNextSet(_act1.CurrentClub.InitialHype);
                 _alignJudge = false;
@@ -1265,6 +1404,7 @@ namespace DeckRogue.Audio
             }
 
             int count = _judge.Observe(sample, _scores);
+            _crowd.Apply(_judge.ArcMotion);
             int frameImpulse = -1;
             for (int i = 0; i < count; i++)
             {
@@ -1312,7 +1452,7 @@ namespace DeckRogue.Audio
             {
                 _requests.Tick(true, phrase);
                 if (_requests.IsActive && !_scoreLine)
-                    SetMessage("Club: prep B (CueReady).");
+                    SetMessage(Locale.Pick("Club: prep B (CueReady).", "Клуб: подготовь B (кью)."));
 
                 DeckReactionCues cues = _requests.BuildCues(
                     phrase,
@@ -1367,7 +1507,7 @@ namespace DeckRogue.Audio
 
         private void OnRunAction()
         {
-            if (_act1 == null)
+            if (_act1 == null || _betweenClub)
                 return;
 
             switch (_act1.Readout.Phase)
@@ -1377,37 +1517,20 @@ namespace DeckRogue.Audio
                         return;
                     _act1.BeginClub();
                     _alignJudge = true;
-                    SetMessage(_act1.CurrentClub.Id + " — set started.");
+                    SetMessage(CampaignCatalog.DisplayName(_act1.CurrentClub.Id) + Locale.Pick(" — set started.", " — сет начат."));
                     break;
                 case RunPhase.Result:
-                    if (_hubBornThisSession)
-                        LeaveWonClubForBasement();
-                    else
-                        _act1.Continue();
+                    LeaveWonClubForDay();
                     break;
                 case RunPhase.Reward:
-                    if (!string.IsNullOrEmpty(_act1.Readout.ChosenTrackId))
-                        AdvanceClub();
+                    OpenDayAfterTrack();
                     break;
                 case RunPhase.FinalResult:
-                    // Primary CTA: night menu, then the day hub. Again → RestartRun stays on the booth.
-                    PersistFinalResult();
-                    DayHubOverlay.EnterOnNextMenu = true;
-                    if (_hubBornThisSession)
-                        DayHubOverlay.ArrivalLine = "Не взяли. Ночь закрыта.";
-                    _hubBornThisSession = false;
-                    SceneManager.LoadScene(ShellScenes.MainMenu);
+                    if (_act1.Readout.Outcome == SetOutcome.Win)
+                        OpenDayAfterClear();
+                    else
+                        RestartRun();
                     break;
-            }
-        }
-
-        private void AdvanceClub()
-        {
-            if (_act1.AdvanceFromReward())
-            {
-                RefreshClubRecords();
-                Resources.UnloadUnusedAssets();
-                TryShowClubStory();
             }
         }
 
@@ -1419,6 +1542,10 @@ namespace DeckRogue.Audio
             if (_act1 == null || _hud == null)
                 return;
             if (_act1.Readout.Phase != RunPhase.PreClub)
+                return;
+            if (GameObject.Find(DayHubOverlay.CanvasName) != null)
+                return;
+            if (_doorStoryRead == _act1.Readout.ClubIndex)
                 return;
             if (_storyClubIndex == _act1.Readout.ClubIndex && _clubStory != null && _clubStory.IsOpen)
                 return;
@@ -1441,8 +1568,8 @@ namespace DeckRogue.Audio
                 root,
                 new[] { beat },
                 () => { _clubStory = null; },
-                readout.IsBoss ? "BOSS STORY" : "CLUB STORY");
-            SetMessage(CampaignCatalog.DisplayName(readout.ClubId) + " — story.");
+                readout.IsBoss ? Locale.Pick("BOSS STORY", "ИСТОРИЯ БОССА") : Locale.Pick("CLUB STORY", "ИСТОРИЯ КЛУБА"));
+            SetMessage(CampaignCatalog.DisplayName(readout.ClubId) + Locale.Pick(" — story.", " — история."));
         }
 
         private void RestartRun()
@@ -1452,7 +1579,12 @@ namespace DeckRogue.Audio
 
             PersistFinalResult();
             SettleFinishedNight();
-            _hubBornThisSession = false;
+            _betweenClub = false;
+            _doorStoryRead = -1;
+            _clubStory = null;
+            DayHubOverlay.DismissBetween();
+            DestroyOverlayChild("StoryBeatPanel");
+            DestroyOverlayChild("AlleyWalk");
             _envelopeNote = "";
             _runSeed = FreshSeed();
             _act1.Reset(_runSeed);
@@ -1460,11 +1592,13 @@ namespace DeckRogue.Audio
             Resources.UnloadUnusedAssets();
             _requests = new ClubRequestDirector(_runSeed);
             _alignJudge = true;
+            ResetDeckToOpening();
             ResetPrepState();
             _lastPhase = _act1.Readout.Phase;
             _storyClubIndex = -1;
             SaveOpenRun();
-            SetMessage("New Act1 run.");
+            WearShopDeck();
+            SetMessage(Locale.Pick("New Act1 run.", "Новая ночь акта I."));
             TryShowClubStory();
         }
 
@@ -1479,7 +1613,10 @@ namespace DeckRogue.Audio
                 _envelopeNote = "";
 
             if (_lastPhase == RunPhase.Performing && paying)
+            {
                 ClaimFinishedGig();
+                ResetDeckToOpening();
+            }
 
             NoteHubBirth(phase);
 
@@ -1495,13 +1632,10 @@ namespace DeckRogue.Audio
         }
 
         /// <summary>
-        /// First finished club of a locked save opens the basement once.
-        /// Later Results in this visit continue the night once <see cref="_hubBornThisSession"/> drops.
+        /// First finished club opens the basement. Later clubs already have it open.
         /// </summary>
         private void NoteHubBirth(RunPhase phase)
         {
-            if (_hubBornThisSession)
-                return;
             if (phase != RunPhase.Result && phase != RunPhase.FinalResult)
                 return;
             if (_lastPhase == phase)
@@ -1513,25 +1647,67 @@ namespace DeckRogue.Audio
             if (!new MetaProfile(save.Document).TryUnlockHub())
                 return;
 
-            _hubBornThisSession = true;
             save.Flush(SaveFlushTrigger.MetaWalletChanged);
         }
 
         /// <summary>
-        /// Birth win while the night is still open: park the club on the checkpoint and open the basement.
-        /// Does not call <see cref="Act1RunDirector.Continue"/> and does not clear the checkpoint.
-        /// Drops the one-shot so the next Result in this night continues instead of leaving again.
+        /// Won club stays on the booth long enough to pick a track.
+        /// The day button comes after that pick. Bosses grant their record and still offer a card.
         /// </summary>
-        private void LeaveWonClubForBasement()
+        private void LeaveWonClubForDay()
         {
-            if (_act1 == null)
+            if (_act1 == null || _betweenClub)
                 return;
 
-            _hubBornThisSession = false;
-            SaveOpenRun();
-            DayHubOverlay.EnterOnNextMenu = true;
-            DayHubOverlay.ArrivalLine = "Зал взял. Ночь на паузе.";
-            SceneManager.LoadScene(ShellScenes.MainMenu);
+            BookHubDay(openReward: true);
+        }
+
+        /// <summary>
+        /// TryUnlockHub, one club-day, and a resume checkpoint.
+        /// Ordinary wins also Continue into Reward so the track cards appear.
+        /// </summary>
+        private void BookHubDay(bool openReward)
+        {
+            GameSaveService save = GameSaveService.Ensure();
+            if (save.Document != null)
+            {
+                var profile = new MetaProfile(save.Document);
+                bool opened = profile.TryUnlockHub();
+                bool day = profile.BeginClubDay(CurrentRunId, _act1.Readout.ClubIndex);
+                if (opened || day)
+                    save.Flush(SaveFlushTrigger.MetaWalletChanged);
+            }
+
+            if (openReward && _act1.Readout.Outcome == SetOutcome.Win)
+                _act1.Continue();
+
+            RunCheckpoint checkpoint = _act1.CaptureCheckpoint(WornDeckId());
+            if (checkpoint.CanResume)
+                save.SaveRunCheckpoint(checkpoint, true);
+        }
+
+        private void WearShopDeck()
+        {
+            GameSaveService save = GameSaveService.Ensure();
+            if (save.Document == null)
+                return;
+
+            _deckLock = RunDeckLock.ForVisit(save.Document, WornDeckId());
+            if (_hud == null)
+                return;
+            _hud.ApplyDeckKit(_deckLock.Kit);
+            _hud.SetWornConsole(ConsoleTitle(WornDeckId()));
+        }
+
+        private void DestroyOverlayChild(string name)
+        {
+            if (_hud == null || _hud.OverlayRoot == null || string.IsNullOrEmpty(name))
+                return;
+            Transform child = _hud.OverlayRoot.Find(name);
+            if (child == null)
+                return;
+            child.gameObject.SetActive(false);
+            Object.Destroy(child.gameObject);
         }
 
         private string CurrentRunId
@@ -1559,7 +1735,7 @@ namespace DeckRogue.Audio
                 return;
 
             save.Flush(SaveFlushTrigger.MetaWalletChanged);
-            _envelopeNote = "Конверт +" + coins.ToString(CultureInfo.InvariantCulture);
+            _envelopeNote = Locale.Pick("Envelope +", "Конверт +") + coins.ToString(CultureInfo.InvariantCulture);
         }
 
         private void SettleFinishedNight()
@@ -1620,6 +1796,7 @@ namespace DeckRogue.Audio
                 ReturnToMainMenuFromPause);
             if (_act1 != null)
                 _pauseMenu.SetStatus(_act1.CaptureCheckpoint(WornDeckId()).PlaceLine());
+            BindConsoleMenu();
         }
 
         private void ClosePauseMenu()
@@ -1642,18 +1819,152 @@ namespace DeckRogue.Audio
             if (!checkpoint.CanResume)
             {
                 if (_pauseMenu != null)
-                    _pauseMenu.SetStatus("Cannot save this screen");
+                    _pauseMenu.SetStatus(Locale.Pick("Cannot save this screen", "Этот экран не сохранить"));
                 return;
             }
 
-            GameSaveService.Ensure().SaveRunCheckpoint(checkpoint);
+            GameSaveService.Ensure().SaveRunCheckpoint(checkpoint, true);
             if (_pauseMenu != null)
-                _pauseMenu.SetStatus("Saved · " + checkpoint.PlaceLine());
+                _pauseMenu.SetStatus(Locale.Pick("Saved · ", "Сохранено · ") + checkpoint.PlaceLine());
         }
 
         private string WornDeckId()
         {
             return _deckLock != null ? _deckLock.DeckId : "";
+        }
+
+        /// <summary>Mixer body, not a deck. The pause menu then wears a console onto this slot.</summary>
+        private void SelectConsole()
+        {
+            _consoleChosen = true;
+            if (_hud != null)
+                _hud.SetConsoleSelected(true);
+            SetMessage(Locale.Pick(
+                "Console selected. Open pause and wear one you own.",
+                "Пульт выбран. В паузе надень купленный."));
+        }
+
+        /// <summary>A deck control drops the mixer selection so the menu does not wear onto a deck.</summary>
+        private void NoteDeckTouched()
+        {
+            if (!_consoleChosen)
+                return;
+            _consoleChosen = false;
+            if (_hud != null)
+                _hud.SetConsoleSelected(false);
+        }
+
+        /// <summary>
+        /// Level is over. Platters, fader, filters, loops, and bass go back to the opening booth.
+        /// The worn console stays.
+        /// </summary>
+        private void ResetDeckToOpening()
+        {
+            if (_backend != null)
+            {
+                _backend.CutNow(DeckId.A);
+                _backend.CutNow(DeckId.B);
+            }
+
+            if (_scheduler != null)
+            {
+                _scheduler.MarkStopped(DeckId.A);
+                _scheduler.MarkStopped(DeckId.B);
+                _scheduler.TrySetLoopLength(++_commandId, DeckId.A, LoopLengthMode.Phrase8);
+                _scheduler.TrySetLoopLength(++_commandId, DeckId.B, LoopLengthMode.Phrase8);
+            }
+
+            if (_rack != null)
+                _rack.Clear();
+
+            _mixer = new DeckMixer();
+            _selected = DeckId.A;
+            _armed = DeckId.A;
+            _consoleChosen = false;
+            _wasAudibleA = false;
+            _wasAudibleB = false;
+            ResetPrepState();
+            if (_hud != null)
+            {
+                _hud.SetConsoleSelected(false);
+                _hud.SetCrossfader(0f);
+            }
+
+            PushGains();
+        }
+
+        private void BindConsoleMenu()
+        {
+            if (_pauseMenu == null)
+                return;
+
+            var ids = new List<string>();
+            var titles = new List<string>();
+            CollectOwnedConsoles(ids, titles);
+            _pauseMenu.SetConsoles(ids.ToArray(), titles.ToArray(), WornDeckId(), EquipChosenConsole);
+        }
+
+        private void EquipChosenConsole(string id)
+        {
+            if (string.IsNullOrEmpty(id))
+                return;
+
+            GameSaveService save = GameSaveService.Ensure();
+            if (save.Document == null)
+                return;
+            if (!new MetaProfile(save.Document).TryEquip(id))
+                return;
+
+            save.Flush(SaveFlushTrigger.MetaWalletChanged);
+            _deckLock = RunDeckLock.ForVisit(save.Document, null);
+            if (_hud != null)
+            {
+                _hud.ApplyDeckKit(_deckLock.Kit);
+                _hud.SetWornConsole(ConsoleTitle(_deckLock.DeckId));
+            }
+            if (_pauseMenu != null)
+                _pauseMenu.SetStatus(Locale.Pick("On the booth: ", "На пульте: ") + ConsoleTitle(id));
+            BindConsoleMenu();
+        }
+
+        private static void CollectOwnedConsoles(List<string> ids, List<string> titles)
+        {
+            GameSaveService save = GameSaveService.Ensure();
+            if (save.Document == null)
+                return;
+
+            var profile = new MetaProfile(save.Document);
+            string[] order =
+            {
+                DeckCatalog.StarterId,
+                DeckCatalog.FilterId,
+                DeckCatalog.StemsId,
+                DeckCatalog.LoopId,
+                DeckCatalog.CueId,
+                DeckCatalog.HardCutId
+            };
+            for (int i = 0; i < order.Length; i++)
+            {
+                if (!profile.Owns(order[i]))
+                    continue;
+                ids.Add(order[i]);
+                titles.Add(ConsoleTitle(order[i]));
+            }
+        }
+
+        private static string ConsoleTitle(string id)
+        {
+            if (id == DeckCatalog.FilterId)
+                return Locale.Pick("Cut", "Срез");
+            if (id == DeckCatalog.StemsId)
+                return Locale.Pick("Strips", "Полосы");
+            if (id == DeckCatalog.LoopId)
+                return Locale.Pick("Latch", "Засов");
+            if (id == DeckCatalog.CueId)
+                return Locale.Pick("Ear", "Ухо");
+            if (id == DeckCatalog.HardCutId)
+                return Locale.Pick("Knife", "Нож");
+            return Locale.Pick("Rough", "Черновая");
         }
 
         /// <summary>
@@ -1723,6 +2034,20 @@ namespace DeckRogue.Audio
             return dominant == null ? "" : dominant.Id;
         }
 
+        /// <summary>Audible low on the deck that is winning the fader. Bass kill reads as silence.</summary>
+        private bool DominantLowAudible()
+        {
+            bool audibleA = IsAudible(DeckId.A);
+            bool audibleB = IsAudible(DeckId.B);
+            if (!audibleA && !audibleB)
+                return false;
+
+            DeckId side = DeckId.A;
+            if (audibleB && (!audibleA || _mixer.DeckGain(DeckId.B) >= _mixer.DeckGain(DeckId.A)))
+                side = DeckId.B;
+            return _mixer.StemGain(side, StemId.Low) > 0.02d;
+        }
+
         private MixSnapshot Sample()
         {
             bool audibleA = IsAudible(DeckId.A);
@@ -1733,8 +2058,11 @@ namespace DeckRogue.Audio
             _wasAudibleB = audibleB;
             TrackDefinition trackA = _rack.Loaded(DeckId.A);
             TrackDefinition trackB = _rack.Loaded(DeckId.B);
-            int loopA = _scheduler.GetLoopLength(DeckId.A) == LoopLengthMode.Half4 ? 4 : MixSnapshot.DefaultLoopBars;
-            int loopB = _scheduler.GetLoopLength(DeckId.B) == LoopLengthMode.Half4 ? 4 : MixSnapshot.DefaultLoopBars;
+            // Each platter reports its own 1/2/4/8. Keeping only Half4 and folding
+            // Bars1 and Bars2 into DefaultLoopBars (8) hid those loops from
+            // MixerExpressionDetector, which scores a loop only when LoopBars != 8.
+            int loopA = _scheduler.GetLoopLengthBars(DeckId.A);
+            int loopB = _scheduler.GetLoopLengthBars(DeckId.B);
             bool clubMatch = true;
             _roomKnows = false;
             if (_act1 != null)
@@ -1794,15 +2122,47 @@ namespace DeckRogue.Audio
 
         private void OnPickReward(string id)
         {
+            if (_betweenClub)
+                return;
             if (_act1 == null || _act1.Readout.Phase != RunPhase.Reward)
                 return;
             if (!_act1.ChooseTrack(id))
                 return;
 
             string name = TrackTitle(id);
-            SetMessage("In crate: " + name + ".");
-            AdvanceClub();
-            _alignJudge = true;
+            SetMessage(Locale.Pick("In crate: ", "В ящике: ") + name + ". " + Locale.Pick("To the day.", "В день."));
+        }
+
+        /// <summary>
+        /// Track is in the crate. Open the next club under a checkpoint, then the day street.
+        /// The booth door on that street resumes the club.
+        /// </summary>
+        private void OpenDayAfterTrack()
+        {
+            if (_act1 == null || _betweenClub)
+                return;
+            if (_act1.Readout.Phase != RunPhase.Reward)
+                return;
+            if (string.IsNullOrEmpty(_act1.Readout.ChosenTrackId))
+                return;
+            if (!_act1.AdvanceFromReward())
+                return;
+
+            RefreshClubRecords();
+            Resources.UnloadUnusedAssets();
+            WearShopDeck();
+            RunCheckpoint checkpoint = _act1.CaptureCheckpoint(WornDeckId());
+            if (checkpoint.CanResume)
+                GameSaveService.Ensure().SaveRunCheckpoint(checkpoint, true);
+            DayHubOverlay.ReopenAtCenter();
+        }
+
+        /// <summary>
+        /// The night is won. The day street opens and does not start another club.
+        /// </summary>
+        private void OpenDayAfterClear()
+        {
+            DayHubOverlay.ReopenAtCenter();
         }
 
         private static int CueOf(ScoreKind kind)
@@ -1835,41 +2195,43 @@ namespace DeckRogue.Audio
             switch (change.Kind)
             {
                 case ScoreKind.CleanTransition:
-                    return change.HardCut ? "Hard cut." : "Clean transition.";
+                    return change.HardCut
+                        ? Locale.Pick("Hard cut.", "Жёсткий срез.")
+                        : Locale.Pick("Clean transition.", "Чистый переход.");
                 case ScoreKind.MissedTransition:
-                    return "Transition missed.";
+                    return Locale.Pick("Transition missed.", "Переход сорван.");
                 case ScoreKind.Drop:
-                    return "Drop.";
+                    return Locale.Pick("Drop.", "Дроп.");
                 case ScoreKind.BassConflict:
-                    return "Double bass.";
+                    return Locale.Pick("Double bass.", "Двойной бас.");
                 case ScoreKind.Fuss:
-                    return "Fuss.";
+                    return Locale.Pick("Fuss.", "Суета.");
                 case ScoreKind.StaleGroove:
-                    return "Floor cooling.";
+                    return Locale.Pick("Floor cooling.", "Пол стынет.");
                 case ScoreKind.PhraseDecay:
                     return "";
                 case ScoreKind.CueReadyHonor:
-                    return "Ready.";
+                    return Locale.Pick("Ready.", "Готов.");
                 case ScoreKind.LateLoad:
-                    return "Late load.";
+                    return Locale.Pick("Late load.", "Поздняя загрузка.");
                 case ScoreKind.DeadAir:
-                    return "Dead air.";
+                    return Locale.Pick("Dead air.", "Тишина.");
                 case ScoreKind.HotSwapFumble:
-                    return "Hot-swap fumble.";
+                    return Locale.Pick("Hot-swap fumble.", "Срыв смены.");
                 case ScoreKind.CleanPrepTransition:
-                    return "Clean prep.";
+                    return Locale.Pick("Clean prep.", "Чистая подготовка.");
                 case ScoreKind.FilterPhrase:
-                    return "Filter into phrase.";
+                    return Locale.Pick("Filter into phrase.", "Фильтр в фразу.");
                 case ScoreKind.PhraseStart:
-                    return "Phrase start.";
+                    return Locale.Pick("Phrase start.", "Старт фразы.");
                 case ScoreKind.BassHandoff:
-                    return "Bass handoff.";
+                    return Locale.Pick("Bass handoff.", "Передача баса.");
                 case ScoreKind.LineLift:
-                    return "Line up.";
+                    return Locale.Pick("Line up.", "Линия вверх.");
                 case ScoreKind.StemPunch:
-                    return "Stem punch.";
+                    return Locale.Pick("Stem punch.", "Удар полосы.");
                 case ScoreKind.LoopSnap:
-                    return "Loop on boundary.";
+                    return Locale.Pick("Loop on boundary.", "Петля на границе.");
                 default:
                     return "";
             }

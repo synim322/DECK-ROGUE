@@ -1,4 +1,5 @@
 using DeckRogue.Client;
+using DeckRogue.Core;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -77,7 +78,7 @@ namespace DeckRogue.Boot
                 string.Join(
                     "\n",
                     "DECK//ROGUE",
-                    "version " + Application.version,
+                    Locale.Pick("version ", "версия ") + Application.version,
                     "Unity " + Application.unityVersion,
                     scene.name,
                     Application.platform.ToString()),
@@ -90,7 +91,7 @@ namespace DeckRogue.Boot
             ShellUi.Button(
                 _bootPanel.transform,
                 "Continue",
-                "Continue",
+                Locale.Pick("Continue", "Дальше"),
                 32,
                 new Vector2(0.32f, 0.12f),
                 new Vector2(0.68f, 0.22f),
@@ -110,7 +111,9 @@ namespace DeckRogue.Boot
             ShellUi.Label(
                 _unlockPanel.transform,
                 "UnlockCopy",
-                "Enable audio\n(gesture required on Web)",
+                Locale.Pick(
+                    "Enable audio\n(gesture required on Web)",
+                    "Включить звук\n(на вебе нужно нажатие)"),
                 42,
                 TextAnchor.MiddleCenter,
                 ink,
@@ -120,7 +123,7 @@ namespace DeckRogue.Boot
             ShellUi.Button(
                 _unlockPanel.transform,
                 "EnableAudio",
-                "Enable audio",
+                Locale.Pick("Enable audio", "Включить звук"),
                 34,
                 new Vector2(0.28f, 0.14f),
                 new Vector2(0.72f, 0.26f),
@@ -132,7 +135,7 @@ namespace DeckRogue.Boot
             ShellUi.Button(
                 _unlockPanel.transform,
                 "ContinueDesktop",
-                "Continue",
+                Locale.Pick("Continue", "Дальше"),
                 26,
                 new Vector2(0.35f, 0.05f),
                 new Vector2(0.65f, 0.12f),

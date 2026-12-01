@@ -1,6 +1,7 @@
 using DeckRogue.Client;
 using DeckRogue.Core.Audio;
 using DeckRogue.Core.Run;
+using DeckRogue.Core.Scoring;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -38,8 +39,9 @@ namespace DeckRogue.Audio
 
     /// <summary>
     /// 480×168 point-filtered hall. Twelve rooms: four Act1 floors and eight later clubs.
-    /// Crowd climbs Solo → Trickle → Groove → Rave → Trash as the room fills.
-    /// Fault → Slump. Pose, density, and the room silhouette carry the hit. No full-frame strobes.
+    /// CrowdHeads 0 keeps the cheer climb Solo → Trickle → Groove → Rave → Trash.
+    /// A live set draws 1, 3, 6, 15, or 21 from the arc. Fault does not empty that floor.
+    /// Pose, palette, and the room silhouette carry the hit. No full-frame strobes.
     /// </summary>
     public sealed class PixelClubView
     {
@@ -49,6 +51,9 @@ namespace DeckRogue.Audio
         private const int CheerBumpBeats = 8;
         /// <summary>Quantize motionPhase so bob steps stay crisp (JRPG, no blur).</summary>
         private const int MotionStepsPerBeat = 4;
+        /// <summary>One bar of motion steps. Exit walkers cross the floor in this window.</summary>
+        private const int WalkerBarSteps = MotionStepsPerBeat * 4;
+        private const int DoorX = Width + 14;
 
         /// <summary>Palette key → ClubTheme mapping for callers / docs.</summary>
         public static readonly string[] PaletteKeys =
@@ -106,6 +111,8 @@ namespace DeckRogue.Audio
             28, 60, 92, 124, 156, 188, 220, 252, 284, 316, 348, 380, 412, 444
         };
         private static readonly int[] SoloX = { 236 };
+        private static readonly int[] LadderThreeX = { 72, 236, 408 };
+        private static readonly int[] LadderSixX = { 56, 128, 200, 272, 344, 416 };
         private static readonly int[] TrickleX = { 148, 204, 268, 332 };
         private static readonly int[] SlumpX = { 168, 236, 304 };
         private static readonly int[] ConfettiX = { 40, 90, 130, 180, 220, 270, 310, 360, 410, 450 };
@@ -136,6 +143,33 @@ namespace DeckRogue.Audio
         private int _prevBeat = -1;
         private int _bumpBeatsLeft;
         private int _bumpFloor;
+        private int _drawnHeads;
+        private int _residentHeads;
+        private int _exitCount;
+        private int _drawnExitCount;
+        private int _walkerMotionStep = int.MinValue;
+        private bool _drawnBass = true;
+        private string _drawnTrack = "";
+        private float _drawnAisle = 1f;
+        private bool _drawnClash;
+        private int _verbBeat = -2;
+        private bool _verbBass;
+        private bool _verbReduced;
+        private string _verbTrack = "";
+        private CrowdVerbPose _verbPose;
+        private readonly int[] _slotX = new int[24];
+        private readonly int[] _slotFoot = new int[24];
+        private readonly int[] _keepX = new int[24];
+        private readonly int[] _keepFoot = new int[24];
+        private readonly byte[] _slotTaken = new byte[24];
+        private readonly ExitWalker[] _exits = new ExitWalker[24];
+
+        private struct ExitWalker
+        {
+            public int StartX;
+            public int Foot;
+            public int StepsLeft;
+        }
 
         private struct ClubPalette
         {
@@ -178,7 +212,7 @@ namespace DeckRogue.Audio
             _riser = 0;
             _intensity = 0;
             _population = 0;
-            Draw(0, 0, HallCue.None, 0, false, 0, 0, 0f, 0, 0);
+            Draw(0, 0, HallCue.None, 0, false, 0, 0, 0f, 0, 0, 0, "", true, 1f, false);
         }
 
         public ClubTheme Theme
@@ -225,6 +259,8 @@ namespace DeckRogue.Audio
         /// Existing performance draw. Optional clubId refreshes the palette before paint.
         /// cheerIntensity −1 derives from band + cue; 0..3 drives pose / rays / Signal beams.
         /// crowdImpulse −1 derives from cue; motionPhase is continuous bar phase in beats [0,4).
+        /// crowdHeads 0 keeps that cheer population. 1, 3, 6, 15, or 21 is the set-arc floor.
+        /// aisleOccupancy 0..1 is how much aisle the winning side holds. bassClash is both lows.
         /// </summary>
         public void SetPerformance(int beatInBar, int crowdBand, int hallCue, int riserLevel, bool signFlash)
         {
@@ -263,7 +299,12 @@ namespace DeckRogue.Audio
             string clubId,
             int cheerIntensity,
             int crowdImpulse,
-            float motionPhase)
+            float motionPhase,
+            int crowdHeads = 0,
+            string dominantTrackId = null,
+            bool bassHeard = true,
+            float aisleOccupancy = 1f,
+            bool bassClash = false)
         {
             if (!string.IsNullOrEmpty(clubId))
                 SetClubTheme(clubId);
@@ -277,7 +318,7 @@ namespace DeckRogue.Audio
             int baseIntensity = cheerIntensity;
             if (baseIntensity < 0 || baseIntensity > 3)
                 baseIntensity = MapIntensity(band, cue, riser);
-            // Headcount is cheer before the bump. Impulse below 3 does not recruit bodies.
+            // Cheer is pose energy, rays, and confetti. It does not choose CrowdHeads.
             int population = baseIntensity;
 
             AdvanceCheerBump(beat, cue);
@@ -304,6 +345,21 @@ namespace DeckRogue.Audio
             if (GameSettings.ReducedFlashing)
                 signFlash = false;
 
+            if (crowdHeads < 0)
+                crowdHeads = 0;
+            string trackKey = dominantTrackId ?? "";
+            if (crowdHeads <= 0)
+                ClearLadderResidents();
+            else
+            {
+                AdvanceExitWalkers(motionStep);
+                NoteHeadcount(crowdHeads);
+            }
+
+            bool ladderSame = crowdHeads == _drawnHeads
+                && _exitCount == _drawnExitCount
+                && (crowdHeads <= 0 || (bassHeard == _drawnBass && trackKey == _drawnTrack));
+            bool aisleSame = Mathf.Abs(aisleOccupancy - _drawnAisle) <= 0.02f;
             if (beat == _drawnBeat
                 && band == _band
                 && cue == _cue
@@ -313,7 +369,10 @@ namespace DeckRogue.Audio
                 && population == _population
                 && motionStep == _motionStep
                 && signFlash == _signFlash
-                && _trackMood == _drawnMood)
+                && _trackMood == _drawnMood
+                && ladderSame
+                && aisleSame
+                && bassClash == _drawnClash)
                 return;
             _drawnBeat = beat;
             _band = band;
@@ -325,7 +384,13 @@ namespace DeckRogue.Audio
             _motionStep = motionStep;
             _signFlash = signFlash;
             _drawnMood = _trackMood;
-            Draw(beat, band, cue, riser, signFlash, intensity, impulse, phase, population, motionStep);
+            _drawnHeads = crowdHeads;
+            _drawnExitCount = _exitCount;
+            _drawnBass = bassHeard;
+            _drawnTrack = trackKey;
+            _drawnAisle = aisleOccupancy;
+            _drawnClash = bassClash;
+            Draw(beat, band, cue, riser, signFlash, intensity, impulse, phase, population, motionStep, crowdHeads, trackKey, bassHeard, aisleOccupancy, bassClash);
         }
 
         /// <summary>
@@ -799,7 +864,12 @@ namespace DeckRogue.Audio
             int impulse,
             float motionPhase,
             int population,
-            int motionStep)
+            int motionStep,
+            int crowdHeads,
+            string trackId,
+            bool bassHeard,
+            float aisleOccupancy,
+            bool bassClash)
         {
             ClubPalette p = _pal;
             Fill(p.Void);
@@ -839,7 +909,38 @@ namespace DeckRogue.Audio
             DrawLamp(340, 108, rightBulb, p);
             DrawSign(156, 92, leftBulb, signFlash, p);
 
-            DrawCrowd(beat, impulse, motionPhase, motionStep, stage, p);
+            if (_theme == ClubTheme.ChromePier)
+                FillRect(0, 8, Width, 2, p.AccentB);
+
+            if (crowdHeads > 0)
+                DrawLadderCrowd(beat, impulse, motionPhase, motionStep, crowdHeads, trackId, bassHeard, p);
+            else
+                DrawCrowd(beat, impulse, motionPhase, motionStep, stage, p);
+
+            switch (RewardBody.ForTrack(trackId))
+            {
+                case RewardBody.Kind.Giraffe:
+                    GiraffeSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.GlassSheet:
+                    GlassSheetSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.SmokeColumn:
+                    SmokeColumnSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.Chair:
+                    ChairSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.WeldingMask:
+                    WeldingMaskSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.IceCourier:
+                    IceCourierSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.EmptyCoat:
+                    EmptyCoatSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+            }
 
             if (mintPeak && !GameSettings.ReducedFlashing && _theme != ClubTheme.RaveDistrict)
                 DrawMintBeatFlash(p);
@@ -1383,6 +1484,453 @@ namespace DeckRogue.Audio
             TrickleRow = 6
         }
 
+        /// <summary>
+        /// Arc floor. Count is CrowdHeads. Cheer only changes bob, rays, and confetti.
+        /// A drop in count keeps the difference walking toward the right edge for one bar.
+        /// </summary>
+        private void DrawLadderCrowd(
+            int beat,
+            int impulse,
+            float motionPhase,
+            int motionStep,
+            int heads,
+            string trackId,
+            bool bassHeard,
+            ClubPalette p)
+        {
+            if (heads < 1)
+                heads = 1;
+            if (heads >= 6)
+            {
+                HallVisualStage ticks = heads >= 21 ? HallVisualStage.Trash : HallVisualStage.Groove;
+                DrawFloorTicks(ticks, beat, p);
+            }
+
+            int n = LayoutLadder(heads, _slotX, _slotFoot);
+            bool frozen = _theme == ClubTheme.TheStaticThrone;
+            bool verbRow = heads == 6;
+            CrowdVerbPose verb = default(CrowdVerbPose);
+            if (verbRow)
+                verb = VerbFor(trackId, beat, bassHeard);
+
+            HallVisualStage paint = PaintForHeads(heads);
+            for (int i = 0; i < n; i++)
+            {
+                int x = ParkOffBeam(i, n);
+                int foot = _slotFoot[i];
+                int amp = AmpForHeads(heads, impulse);
+                if (frozen)
+                    amp = 0;
+                float phase = motionPhase;
+                if (heads != 21)
+                    phase += (i % 5) * 0.35f;
+                int grounded = foot + BobStep(phase, amp);
+                bool leftUp = ((i + beat) & 1) == 0;
+                Color32 color = CrowdPaint(paint, i, foot < 28, i == 1, p);
+                FillRect(x - 5, foot - 2, 10, 2, p.Shadow);
+
+                int headTop;
+                BodyPose drawn;
+                if (verbRow)
+                {
+                    DrawVerbBody(x, grounded, color, verb, leftUp, out headTop);
+                    drawn = BodyPose.Groove;
+                }
+                else if (heads >= 21)
+                {
+                    DrawPeak(x, grounded, color, beat == 0, p, out headTop);
+                    drawn = BodyPose.Peak;
+                }
+                else if (heads >= 15 || (heads >= 3 && impulse >= 2))
+                {
+                    DrawGroove(x, grounded, color, leftUp, out headTop);
+                    drawn = BodyPose.Groove;
+                }
+                else
+                {
+                    DrawWeak(x, grounded, color, leftUp, out headTop);
+                    drawn = BodyPose.Weak;
+                }
+
+                DressLadderHead(i, beat, x, grounded, headTop, drawn, paint, p);
+            }
+
+            DrawExitWalkers(p);
+            if (impulse >= 3 && CrowdSparkle())
+                DrawConfetti(motionStep, p);
+        }
+
+        private static int AmpForHeads(int heads, int impulse)
+        {
+            if (heads >= 21)
+                return 6;
+            if (heads >= 15)
+                return impulse >= 2 ? 3 : 2;
+            if (heads >= 6)
+                return impulse >= 3 ? 3 : 2;
+            if (heads >= 3)
+                return impulse >= 2 ? 2 : (impulse > 0 ? 1 : 0);
+            return impulse > 0 ? 1 : 0;
+        }
+
+        private static HallVisualStage PaintForHeads(int heads)
+        {
+            if (heads <= 1)
+                return HallVisualStage.Solo;
+            if (heads <= 3)
+                return HallVisualStage.Trickle;
+            if (heads <= 6)
+                return HallVisualStage.Groove;
+            return HallVisualStage.Rave;
+        }
+
+        private static int LayoutLadder(int heads, int[] xs, int[] feet)
+        {
+            if (heads < 1)
+                heads = 1;
+            if (heads > xs.Length)
+                heads = xs.Length;
+
+            if (heads == 1)
+            {
+                xs[0] = SoloX[0];
+                feet[0] = 34;
+                return 1;
+            }
+
+            if (heads == 3)
+            {
+                for (int i = 0; i < LadderThreeX.Length; i++)
+                {
+                    xs[i] = LadderThreeX[i];
+                    feet[i] = 34;
+                }
+
+                return 3;
+            }
+
+            if (heads == 6)
+            {
+                for (int i = 0; i < LadderSixX.Length; i++)
+                {
+                    xs[i] = LadderSixX[i];
+                    feet[i] = 34;
+                }
+
+                return 6;
+            }
+
+            if (heads == 15)
+                return StackRows(PackedX, 34, FrontX, 12, xs, feet);
+            if (heads == 21)
+                return StackRows(PeakX, 34, FrontX, 12, xs, feet);
+
+            int span = Width - 72;
+            for (int i = 0; i < heads; i++)
+            {
+                xs[i] = 36 + (i * span) / (heads - 1);
+                feet[i] = 34;
+            }
+
+            return heads;
+        }
+
+        private static int StackRows(int[] back, int backFoot, int[] front, int frontFoot, int[] xs, int[] feet)
+        {
+            int n = 0;
+            for (int i = 0; i < back.Length && n < xs.Length; i++)
+            {
+                xs[n] = back[i];
+                feet[n] = backFoot;
+                n++;
+            }
+
+            for (int i = 0; i < front.Length && n < xs.Length; i++)
+            {
+                xs[n] = front[i];
+                feet[n] = frontFoot;
+                n++;
+            }
+
+            return n;
+        }
+
+        private CrowdVerbPose VerbFor(string trackId, int beat, bool bassHeard)
+        {
+            string key = trackId ?? "";
+            bool reduced = GameSettings.ReducedFlashing;
+            if (_verbBeat == beat && _verbBass == bassHeard && _verbReduced == reduced && _verbTrack == key)
+                return _verbPose;
+
+            _verbBeat = beat;
+            _verbBass = bassHeard;
+            _verbReduced = reduced;
+            _verbTrack = key;
+            _verbPose = CrowdVerbPoses.Sample(CrowdVerbMap.For(key), beat, bassHeard, reduced);
+            return _verbPose;
+        }
+
+        /// <summary>
+        /// HeadDy and ArmDy are pixels, negative up. Lean is -1/0/1 (side). Knee 0 is straight, 1 is bent.
+        /// </summary>
+        private void DrawVerbBody(int x, int foot, Color32 color, CrowdVerbPose pose, bool leftUp, out int headTop)
+        {
+            int side = pose.Lean;
+            if (side < -1)
+                side = -1;
+            else if (side > 1)
+                side = 1;
+            int lean = side * 4;
+            int headUp = VerbUp(pose.HeadDy);
+            int armUp = VerbUp(pose.ArmDy);
+            int bent = pose.Knee > 0 ? 4 : 0;
+            int cx = x + lean;
+
+            const int leg = 8;
+            FillRect(x - 5, foot, 3, leg, color);
+            FillRect(x + 2, foot, 3, leg, color);
+            if (bent > 0)
+            {
+                FillRect(x - 7, foot + 3, 3, 4, color);
+                FillRect(x + 4, foot + 3, 3, 4, color);
+            }
+
+            int hip = foot + leg - bent;
+            FillRect(cx - 4, hip, 8, 7, color);
+            int shoulder = hip + 6;
+            int armH = 12;
+            int armBase = shoulder;
+            if (armUp >= 0)
+                armH = 12 + armUp;
+            else
+                armBase = shoulder + armUp;
+            if (armH < 4)
+                armH = 4;
+            else if (armH > 22)
+                armH = 22;
+            if (leftUp)
+            {
+                FillRect(cx - 8, armBase, 3, armH, color);
+                FillRect(cx + 4, armBase - 2, 3, 6, color);
+            }
+            else
+            {
+                FillRect(cx + 5, armBase, 3, armH, color);
+                FillRect(cx - 7, armBase - 2, 3, 6, color);
+            }
+
+            int headY = hip + 10 + headUp;
+            FillRect(cx - 3, headY, 6, 6, color);
+            headTop = headY + 6;
+        }
+
+        private static int VerbUp(int dy)
+        {
+            int up = -dy;
+            if (up < -8)
+                return -8;
+            if (up > 12)
+                return 12;
+            return up;
+        }
+
+        private void DressLadderHead(
+            int index,
+            int beat,
+            int x,
+            int foot,
+            int headTop,
+            BodyPose drawn,
+            HallVisualStage paint,
+            ClubPalette p)
+        {
+            ClubSilhouette look = HallLook();
+            if (Has(look, ClubSilhouette.Antenna))
+            {
+                DrawAntenna(x, headTop, p);
+                return;
+            }
+
+            DancerKind kind = (DancerKind)((index * 2 + beat) % 5);
+            if (Has(look, ClubSilhouette.Press))
+                kind = DancerKind.Visor;
+            else if (Has(look, ClubSilhouette.Truss))
+                kind = ((index + beat) & 1) == 0 ? DancerKind.Hood : DancerKind.Vest;
+
+            bool rim = paint == HallVisualStage.Rave;
+            int headWidth = drawn == BodyPose.Weak ? 4 : 6;
+            DrawArchetype(x, foot, headTop, headWidth, kind, rim, p);
+        }
+
+        /// <summary>
+        /// Signal's mast covers the center. Shift a body out of that column without stacking it on a neighbor.
+        /// Other clubs return the slot unchanged, so the rung count stays exact.
+        /// </summary>
+        private int ParkOffBeam(int index, int count)
+        {
+            int x = _slotX[index];
+            if (!InSignalGap(x))
+                return x;
+
+            int dir = x < (Width / 2) ? -1 : 1;
+            for (int step = 1; step <= 40; step++)
+            {
+                int candidate = x + (dir * step);
+                if (candidate < 20 || candidate > Width - 20)
+                    break;
+                if (InSignalGap(candidate))
+                    continue;
+                if (!StackedOnSlot(candidate, index, count))
+                    return candidate;
+            }
+
+            return x;
+        }
+
+        private bool StackedOnSlot(int candidate, int index, int count)
+        {
+            for (int j = 0; j < count; j++)
+            {
+                if (j == index)
+                    continue;
+                if (Mathf.Abs(_slotX[j] - candidate) < 16)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private void DrawExitWalkers(ClubPalette p)
+        {
+            for (int i = 0; i < _exitCount; i++)
+            {
+                ExitWalker w = _exits[i];
+                float t = 1f - (w.StepsLeft / (float)WalkerBarSteps);
+                if (t < 0f)
+                    t = 0f;
+                else if (t > 1f)
+                    t = 1f;
+                int x = Mathf.RoundToInt(Mathf.Lerp(w.StartX, DoorX, t));
+                bool stride = ((w.StepsLeft / MotionStepsPerBeat) & 1) == 0;
+                int drawX = x + (stride ? 2 : 0);
+                FillRect(drawX - 5, w.Foot - 2, 10, 2, p.Shadow);
+                int ignored;
+                DrawWeak(drawX, w.Foot, p.CrowdCold, stride, out ignored);
+            }
+        }
+
+        private void ClearLadderResidents()
+        {
+            _residentHeads = 0;
+            _exitCount = 0;
+            _walkerMotionStep = int.MinValue;
+        }
+
+        private void AdvanceExitWalkers(int motionStep)
+        {
+            if (_walkerMotionStep == int.MinValue)
+            {
+                _walkerMotionStep = motionStep;
+                return;
+            }
+
+            int delta = motionStep - _walkerMotionStep;
+            if (delta < 0)
+                delta += WalkerBarSteps;
+            _walkerMotionStep = motionStep;
+            if (delta <= 0 || _exitCount == 0)
+                return;
+            if (delta > WalkerBarSteps)
+                delta = WalkerBarSteps;
+
+            int write = 0;
+            for (int i = 0; i < _exitCount; i++)
+            {
+                ExitWalker w = _exits[i];
+                w.StepsLeft -= delta;
+                if (w.StepsLeft <= 0)
+                    continue;
+                _exits[write++] = w;
+            }
+
+            _exitCount = write;
+        }
+
+        private void NoteHeadcount(int heads)
+        {
+            if (heads < 1)
+                heads = 1;
+            if (_residentHeads <= 0)
+            {
+                _residentHeads = heads;
+                return;
+            }
+
+            if (heads >= _residentHeads)
+            {
+                _residentHeads = heads;
+                return;
+            }
+
+            int oldN = LayoutLadder(_residentHeads, _slotX, _slotFoot);
+            for (int i = 0; i < oldN; i++)
+            {
+                _keepX[i] = _slotX[i];
+                _keepFoot[i] = _slotFoot[i];
+                _slotTaken[i] = 0;
+            }
+
+            int newN = LayoutLadder(heads, _slotX, _slotFoot);
+            for (int k = 0; k < newN; k++)
+            {
+                int best = -1;
+                int bestDist = int.MaxValue;
+                for (int i = 0; i < oldN; i++)
+                {
+                    if (_slotTaken[i] != 0)
+                        continue;
+                    int dist = Mathf.Abs(_keepX[i] - _slotX[k]) + Mathf.Abs(_keepFoot[i] - _slotFoot[k]) * 2;
+                    if (dist < bestDist)
+                    {
+                        bestDist = dist;
+                        best = i;
+                    }
+                }
+
+                if (best >= 0)
+                    _slotTaken[best] = 1;
+            }
+
+            for (int i = 0; i < oldN; i++)
+            {
+                if (_slotTaken[i] == 0)
+                    AddWalker(_keepX[i], _keepFoot[i]);
+            }
+
+            _residentHeads = heads;
+        }
+
+        private void AddWalker(int x, int foot)
+        {
+            if (_exitCount >= _exits.Length)
+            {
+                int oldest = 0;
+                for (int i = 1; i < _exitCount; i++)
+                {
+                    if (_exits[i].StepsLeft < _exits[oldest].StepsLeft)
+                        oldest = i;
+                }
+
+                _exitCount--;
+                _exits[oldest] = _exits[_exitCount];
+            }
+
+            _exits[_exitCount].StartX = x;
+            _exits[_exitCount].Foot = foot;
+            _exits[_exitCount].StepsLeft = WalkerBarSteps;
+            _exitCount++;
+        }
+
         private void DrawCrowd(
             int beat,
             int impulse,
@@ -1420,9 +1968,6 @@ namespace DeckRogue.Audio
                 frontRow = FestivalFrontX;
                 frontPeakRow = FestivalFrontPeakX;
             }
-
-            if (_theme == ClubTheme.ChromePier)
-                FillRect(0, 8, Width, 2, p.AccentB);
 
             if (stage == HallVisualStage.Groove
                 || stage == HallVisualStage.Rave

@@ -6,10 +6,13 @@ namespace DeckRogue.Core.Save
     public static class SaveSchema
     {
         /// <summary>Current on-disk document version. Bump only with a migrator step.</summary>
-        public const int CurrentVersion = 5;
+        public const int CurrentVersion = 7;
 
-        /// <summary>Stable file / prefs key for the single local document.</summary>
+        /// <summary>Stable file / prefs key for the editor and tests.</summary>
         public const string DocumentKey = "deck_rogue_save_v1";
+
+        /// <summary>Player-build file / prefs key. A build does not read the editor playtest.</summary>
+        public const string PlayerDocumentKey = "deck_rogue_player_v1";
     }
 
     /// <summary>

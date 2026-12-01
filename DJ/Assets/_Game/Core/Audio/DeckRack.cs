@@ -40,5 +40,11 @@ namespace DeckRogue.Core.Audio
         {
             _loaded[deck] = track;
         }
+
+        /// <summary>Both platters empty, as at the open of a night.</summary>
+        public void Clear()
+        {
+            _loaded.Clear();
+        }
     }
 }

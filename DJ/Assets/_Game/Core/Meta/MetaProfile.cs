@@ -12,6 +12,7 @@ namespace DeckRogue.Core.Meta
     /// </summary>
     public sealed class MetaProfile
     {
+        /// <summary>Level-1 alley purse. Later levels pay <see cref="WalkPayout.Coins"/>.</summary>
         public const int WalkCoins = 4;
 
         private readonly SaveGameDocument _document;
@@ -29,9 +30,20 @@ namespace DeckRogue.Core.Meta
             get { return !_document.WalkUsedThisDay; }
         }
 
+        /// <summary>Stored alley length. A value below 1 reads as 1.</summary>
+        public int WalkLevel
+        {
+            get { return _document.WalkLevel < 1 ? 1 : _document.WalkLevel; }
+        }
+
         public DeckKit EquippedKit
         {
-            get { return DeckKit.For(_document.EquippedDeckId); }
+            get
+            {
+                return DeckKit.Union(
+                    DeckKit.Stacked(_document.OwnedDeckIds),
+                    DeckKit.For(_document.EquippedDeckId));
+            }
         }
 
         public bool Owns(string id)
@@ -98,20 +110,39 @@ namespace DeckRogue.Core.Meta
             return true;
         }
 
-        /// <summary>One paid walk per hub day. +4 coins and the day is spent. A second call pays 0.</summary>
+        /// <summary>
+        /// One paid walk per hub day. Pays <see cref="WalkPayout.Coins"/> for the current level,
+        /// spends the day, then raises the level by one up to 30. A second call pays 0.
+        /// </summary>
         public bool TryCompleteWalk(out int coins)
         {
             coins = 0;
             if (!WalkAvailable)
                 return false;
 
-            _document.MetaCoins += WalkCoins;
+            int level = WalkLevel;
+            int payout = WalkPayout.Coins(level);
+            _document.MetaCoins += payout;
             _document.WalkUsedThisDay = true;
-            coins = WalkCoins;
+            _document.WalkLevel = level < 30 ? level + 1 : 30;
+            coins = payout;
             return true;
         }
 
-        /// <summary>Player quit the walk early. Day and wallet stay as they were.</summary>
+        /// <summary>
+        /// The walk was lost. Spends the day, pays nothing, and leaves the level where it is.
+        /// A day already spent returns false.
+        /// </summary>
+        public bool TryFailWalk()
+        {
+            if (!WalkAvailable)
+                return false;
+
+            _document.WalkUsedThisDay = true;
+            return true;
+        }
+
+        /// <summary>Player quit the walk early. Day, wallet, and level stay as they were.</summary>
         public void AbandonWalk()
         {
         }
@@ -131,6 +162,19 @@ namespace DeckRogue.Core.Meta
             _document.WalkUsedThisDay = false;
             _document.SettledRunId = runId;
             return true;
+        }
+
+        /// <summary>
+        /// One hub day after a finished club. The same run and club do not open a second day.
+        /// The next club, and a later <see cref="SettleNight"/> for the whole run, do.
+        /// </summary>
+        public bool BeginClubDay(string runId, int clubIndex)
+        {
+            if (string.IsNullOrEmpty(runId) || clubIndex < 0)
+                return false;
+
+            string key = "day:" + runId + ":" + clubIndex.ToString(CultureInfo.InvariantCulture);
+            return SettleNight(key);
         }
 
         /// <summary>

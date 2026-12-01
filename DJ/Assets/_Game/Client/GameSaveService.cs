@@ -108,6 +108,84 @@ namespace DeckRogue.Client
             Flush(SaveFlushTrigger.SettingsChanged);
         }
 
+        /// <summary>Persist that the filter-deck lesson was shown and finished.</summary>
+        public void MarkFilterCoachCompleted()
+        {
+            if (Document == null)
+                Document = SaveGameDocument.CreateDefault();
+            if (Document.Settings == null)
+                Document.Settings = SettingsData.CreateDefault();
+            if (Document.Settings.FilterCoachCompleted)
+                return;
+            Document.Settings.FilterCoachCompleted = true;
+            Flush(SaveFlushTrigger.SettingsChanged);
+        }
+
+        /// <summary>Persist that the stems-deck lesson was shown and finished.</summary>
+        public void MarkStemsCoachCompleted()
+        {
+            if (Document == null)
+                Document = SaveGameDocument.CreateDefault();
+            if (Document.Settings == null)
+                Document.Settings = SettingsData.CreateDefault();
+            if (Document.Settings.StemsCoachCompleted)
+                return;
+            Document.Settings.StemsCoachCompleted = true;
+            Flush(SaveFlushTrigger.SettingsChanged);
+        }
+
+        /// <summary>Persist that the loop-deck lesson was shown and finished.</summary>
+        public void MarkLoopCoachCompleted()
+        {
+            if (Document == null)
+                Document = SaveGameDocument.CreateDefault();
+            if (Document.Settings == null)
+                Document.Settings = SettingsData.CreateDefault();
+            if (Document.Settings.LoopCoachCompleted)
+                return;
+            Document.Settings.LoopCoachCompleted = true;
+            Flush(SaveFlushTrigger.SettingsChanged);
+        }
+
+        /// <summary>Persist that the cue-deck lesson was shown and finished.</summary>
+        public void MarkCueCoachCompleted()
+        {
+            if (Document == null)
+                Document = SaveGameDocument.CreateDefault();
+            if (Document.Settings == null)
+                Document.Settings = SettingsData.CreateDefault();
+            if (Document.Settings.CueCoachCompleted)
+                return;
+            Document.Settings.CueCoachCompleted = true;
+            Flush(SaveFlushTrigger.SettingsChanged);
+        }
+
+        /// <summary>Persist that the hard-cut deck lesson was shown and finished.</summary>
+        public void MarkHardCutCoachCompleted()
+        {
+            if (Document == null)
+                Document = SaveGameDocument.CreateDefault();
+            if (Document.Settings == null)
+                Document.Settings = SettingsData.CreateDefault();
+            if (Document.Settings.HardCutCoachCompleted)
+                return;
+            Document.Settings.HardCutCoachCompleted = true;
+            Flush(SaveFlushTrigger.SettingsChanged);
+        }
+
+        /// <summary>Persist that the day-street lesson was shown and finished.</summary>
+        public void MarkHubCoachCompleted()
+        {
+            if (Document == null)
+                Document = SaveGameDocument.CreateDefault();
+            if (Document.Settings == null)
+                Document.Settings = SettingsData.CreateDefault();
+            if (Document.Settings.HubCoachCompleted)
+                return;
+            Document.Settings.HubCoachCompleted = true;
+            Flush(SaveFlushTrigger.SettingsChanged);
+        }
+
         /// <summary>MainMenu → AudioSpike should restore the pause-menu checkpoint once.</summary>
         public bool PendingResume { get; set; }
 
@@ -116,8 +194,19 @@ namespace DeckRogue.Client
 
         public void SaveRunCheckpoint(RunCheckpoint checkpoint)
         {
+            SaveRunCheckpoint(checkpoint, false);
+        }
+
+        /// <summary>
+        /// Write the open-night checkpoint. <paramref name="explicitSave"/> is the pause save
+        /// and the won-club basement leave. Other callers leave <see cref="SaveGameDocument.PlayerSaved"/> unchanged.
+        /// </summary>
+        public void SaveRunCheckpoint(RunCheckpoint checkpoint, bool explicitSave)
+        {
             if (Document == null)
                 Document = SaveGameDocument.CreateDefault();
+            if (explicitSave)
+                Document.PlayerSaved = true;
             Document.SetCheckpoint(checkpoint);
             Flush(SaveFlushTrigger.RunCheckpointChanged);
         }

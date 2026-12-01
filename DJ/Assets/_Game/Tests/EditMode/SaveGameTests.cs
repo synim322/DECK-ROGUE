@@ -15,7 +15,7 @@ namespace DeckRogue.Core.Tests
             SaveGameDocument doc = SaveGameDocument.CreateDefault();
 
             Assert.AreEqual(SaveSchema.CurrentVersion, doc.SchemaVersion);
-            Assert.AreEqual(5, SaveSchema.CurrentVersion);
+            Assert.AreEqual(7, SaveSchema.CurrentVersion);
             Assert.IsFalse(doc.HasResumableCheckpoint);
             Assert.AreEqual(0, doc.BestReputation);
             Assert.AreEqual(0, doc.UnlockedTrackIds.Count);
@@ -28,16 +28,36 @@ namespace DeckRogue.Core.Tests
             Assert.IsFalse(doc.Settings.ReducedFlashing);
             Assert.IsFalse(doc.Settings.TutorialCompleted);
             Assert.IsFalse(doc.Settings.BoothCoachCompleted);
+            Assert.IsFalse(doc.Settings.FilterCoachCompleted);
+            Assert.IsFalse(doc.Settings.StemsCoachCompleted);
+            Assert.IsFalse(doc.Settings.LoopCoachCompleted);
+            Assert.IsFalse(doc.Settings.CueCoachCompleted);
+            Assert.IsFalse(doc.Settings.HardCutCoachCompleted);
+            Assert.IsFalse(doc.Settings.HubCoachCompleted);
+            Assert.AreEqual(1, doc.WalkLevel);
+            Assert.IsFalse(doc.PlayerSaved);
             Assert.IsTrue(doc.Settings.Fullscreen);
             Assert.AreEqual(0, doc.Settings.ScreenWidth);
             Assert.AreEqual(0, doc.Settings.ScreenHeight);
         }
 
         [Test]
+        public void Migrate_Current_KeepsHubCoach()
+        {
+            SaveGameDocument loaded = SaveGameDocument.CreateDefault();
+            loaded.Settings.HubCoachCompleted = true;
+
+            SaveGameDocument doc = SaveGameDocument.Migrate(loaded);
+
+            Assert.AreEqual(SaveSchema.CurrentVersion, doc.SchemaVersion);
+            Assert.IsTrue(doc.Settings.HubCoachCompleted);
+        }
+
+        [Test]
         public void Migrate_Null_YieldsDefault()
         {
             SaveGameDocument doc = SaveGameDocument.Migrate(null);
-            Assert.AreEqual(5, doc.SchemaVersion);
+            Assert.AreEqual(7, doc.SchemaVersion);
             Assert.AreEqual(0, doc.UnlockedTrackIds.Count);
             Assert.IsFalse(doc.HasResumableCheckpoint);
         }
@@ -68,7 +88,7 @@ namespace DeckRogue.Core.Tests
 
             SaveGameDocument doc = SaveGameDocument.Migrate(loaded);
 
-            Assert.AreEqual(5, doc.SchemaVersion);
+            Assert.AreEqual(7, doc.SchemaVersion);
             Assert.AreEqual("en", doc.Settings.Language);
             Assert.AreEqual(1f, doc.Settings.MusicVolume, 1e-6f);
             Assert.AreEqual(0f, doc.Settings.SfxVolume, 1e-6f);

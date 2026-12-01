@@ -17,6 +17,7 @@ namespace DeckRogue.Core.Scoring
         private readonly DropDetector _drops = new DropDetector();
         private readonly MixerExpressionDetector _expressions = new MixerExpressionDetector();
         private readonly DeckActionDetector _deckActions = new DeckActionDetector();
+        private readonly SetArc _arc;
         private readonly ScoreEvent[] _found = new ScoreEvent[24];
 
         private double _lastTime = double.NegativeInfinity;
@@ -34,6 +35,7 @@ namespace DeckRogue.Core.Scoring
             if (clock == null)
                 throw new ArgumentNullException(nameof(clock));
             _clock = clock;
+            _arc = new SetArc(clock);
         }
 
         public double Hype => _hype.Hype;
@@ -43,6 +45,12 @@ namespace DeckRogue.Core.Scoring
         public int CrowdBand => _hype.CrowdBand;
         public int CheerIntensity => _hype.CheerIntensity;
         public bool HoldingRise => _drops.HoldingRise;
+
+        /// <summary>DJ-126 room arc. Observe moves it from the same mix. It does not pay Hype.</summary>
+        public SetArcPhase Phase => _arc.Phase;
+
+        /// <summary>Motion of the arc sample just read. Same values as <see cref="SetArc.LastMotion"/>.</summary>
+        public int ArcMotion => _arc.LastMotion;
 
         /// <summary>
         /// Max <see cref="CrowdMotionImpulse"/> from quality kinds applied on the last Observe call.
@@ -90,6 +98,7 @@ namespace DeckRogue.Core.Scoring
                 SyncPhrase(snapshot, position);
                 SyncCrowdBar(position);
                 _lastTime = snapshot.AudioTime;
+                _arc.Advance(snapshot);
                 return 0;
             }
 
@@ -131,7 +140,7 @@ namespace DeckRogue.Core.Scoring
                     scoreEvent = scoreEvent.WithBonus(dropHypeBonus, 0d);
                     riser = true;
                 }
-                else                 if (hardCutHypeBonus > 0d
+                else if (hardCutHypeBonus > 0d
                     && scoreEvent.Kind == ScoreKind.CleanTransition
                     && scoreEvent.HardCut)
                 {
@@ -153,6 +162,7 @@ namespace DeckRogue.Core.Scoring
 
             _hype.AdvanceDefeat(snapshot.AudioTime, _clock.PhraseDuration);
             _lastTime = snapshot.AudioTime;
+            _arc.Advance(snapshot);
             return written;
         }
 
@@ -224,6 +234,7 @@ namespace DeckRogue.Core.Scoring
             _haveBar = false;
             _bar = 0;
             _crowdMotion = CrowdMotionImpulse.None;
+            _arc.Reset();
         }
 
         private void SyncCrowdBar(MusicPosition position)

@@ -2,6 +2,11 @@ using System;
 
 namespace GenerateTestLoops.Tracks
 {
+    /// <summary>
+    /// Afterhours. Test loop only, not a licensed release.
+    /// Half-time kick and shaker in PERC, held warm bass in LOW, a short pad entrance in MUSIC.
+    /// 120 BPM, eight bars, A minor.
+    /// </summary>
     internal static class Afterhours
     {
         public static void Render(double[] low, double[] perc, double[] music)
@@ -9,26 +14,34 @@ namespace GenerateTestLoops.Tracks
             for (int bar = 0; bar < LoopKit.Bars; bar++)
             {
                 LoopKit.Chord chord = LoopKit.Bar(bar);
-                double bass = 0.5d * LoopKit.Lift(bar);
+                double lift = LoopKit.Lift(bar);
+                double bass = 0.66d * lift;
 
-                for (int beat = 0; beat < 4; beat++)
-                    LoopKit.Kick(low, LoopKit.At(bar, beat * 4, false), 48d, 0.78d);
-
-                LoopKit.Bass(low, LoopKit.At(bar, 0, false), chord.Root, 0.26d, bass, 2);
-                LoopKit.Bass(low, LoopKit.At(bar, 8, false), chord.Fifth, 0.26d, bass, 2);
+                LoopKit.Kick(perc, LoopKit.At(bar, 0, false), 44d, 0.52d);
+                LoopKit.Kick(perc, LoopKit.At(bar, 8, false), 44d, 0.44d);
 
                 for (int step = 0; step < LoopKit.StepsPerBar; step++)
-                    LoopKit.Shaker(perc, LoopKit.At(bar, step, false), 0.22d, 3300 + step);
+                    LoopKit.Shaker(perc, LoopKit.At(bar, step, false), 0.3d, 3300 + step);
 
-                int downbeat = LoopKit.At(bar, 0, false);
-                LoopKit.Pad(music, downbeat, chord.Root + 12, 1.85d, 0.4d, 0);
-                LoopKit.Pad(music, downbeat, chord.Fifth + 12, 1.85d, 0.4d, 0);
-                Voice(music, downbeat, chord.Root + 12, 1.85d, 0.2d);
+                LoopKit.Clap(perc, LoopKit.At(bar, 8, false), 0.22d, 3400 + bar);
 
-                LoopKit.Fm(music, LoopKit.AtEighth(bar, 0), chord.Root + 24, 0.22d, 0.34d, 1d, 0.55d);
-                LoopKit.Fm(music, LoopKit.AtEighth(bar, 2), chord.Third + 24, 0.22d, 0.34d, 1d, 0.55d);
-                LoopKit.Fm(music, LoopKit.AtEighth(bar, 5), chord.Fifth + 24, 0.22d, 0.34d, 1d, 0.55d);
+                LoopKit.Sub(low, LoopKit.At(bar, 0, false), chord.Root, 0.32d, 0.5d * lift);
+                LoopKit.Bass(low, LoopKit.At(bar, 0, false), chord.Root, 0.28d, bass, 2);
+                LoopKit.Bass(low, LoopKit.At(bar, 8, false), chord.Fifth, 0.26d, bass * 0.84d, 2);
+
+                if (bar == 0 || bar == 4)
+                    Entrance(music, bar, chord);
+                else if (bar == 1 || bar == 5)
+                    LoopKit.Fm(music, LoopKit.AtEighth(bar, 4), chord.Fifth + 12, 0.16d, 0.1d, 1d, 0.4d);
             }
+        }
+
+        private static void Entrance(double[] music, int bar, LoopKit.Chord chord)
+        {
+            int downbeat = LoopKit.At(bar, 0, false);
+            LoopKit.Pad(music, downbeat, chord.Root + 12, 0.62d, 0.16d, 2);
+            LoopKit.Pad(music, downbeat, chord.Fifth + 12, 0.62d, 0.1d, 2);
+            Voice(music, downbeat, chord.Root + 12, 0.5d, 0.07d);
         }
 
         private static void Voice(double[] buffer, int start, int midi, double duration, double velocity)

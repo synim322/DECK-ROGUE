@@ -232,6 +232,41 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(0.25d, mixer.LineGain(DeckId.B), 1e-9d);
         }
 
+        [Test]
+        public void Knobs_OnEitherDeck_LeaveTheOtherDeck()
+        {
+            var mixer = new DeckMixer();
+            Assert.IsTrue(mixer.TryApply(MixerCommand.Crossfader(1, 0.5d)));
+
+            Assert.IsTrue(mixer.TryApply(MixerCommand.Filter(2, DeckId.B, 0.7d)));
+            Assert.IsTrue(mixer.TryApply(MixerCommand.PercGain(3, DeckId.B, 0.4d)));
+            Assert.IsTrue(mixer.TryApply(MixerCommand.MusicGain(4, DeckId.B, 0.3d)));
+            Assert.IsTrue(mixer.TryApply(MixerCommand.LineGain(5, DeckId.B, 0.6d)));
+
+            Assert.AreEqual(0d, mixer.FilterAmount(DeckId.A), 1e-9d);
+            Assert.AreEqual(1d, mixer.PercTrim(DeckId.A), 1e-9d);
+            Assert.AreEqual(1d, mixer.MusicTrim(DeckId.A), 1e-9d);
+            Assert.AreEqual(1d, mixer.LineGain(DeckId.A), 1e-9d);
+            Assert.AreEqual(0.7d, mixer.FilterAmount(DeckId.B), 1e-9d);
+            Assert.AreEqual(0.4d, mixer.PercTrim(DeckId.B), 1e-9d);
+            Assert.AreEqual(0.3d, mixer.MusicTrim(DeckId.B), 1e-9d);
+            Assert.AreEqual(0.6d, mixer.LineGain(DeckId.B), 1e-9d);
+
+            Assert.IsTrue(mixer.TryApply(MixerCommand.Filter(6, DeckId.A, 0.2d)));
+            Assert.IsTrue(mixer.TryApply(MixerCommand.PercGain(7, DeckId.A, 0.55d)));
+            Assert.IsTrue(mixer.TryApply(MixerCommand.MusicGain(8, DeckId.A, 0.45d)));
+            Assert.IsTrue(mixer.TryApply(MixerCommand.LineGain(9, DeckId.A, 0.8d)));
+
+            Assert.AreEqual(0.2d, mixer.FilterAmount(DeckId.A), 1e-9d);
+            Assert.AreEqual(0.55d, mixer.PercTrim(DeckId.A), 1e-9d);
+            Assert.AreEqual(0.45d, mixer.MusicTrim(DeckId.A), 1e-9d);
+            Assert.AreEqual(0.8d, mixer.LineGain(DeckId.A), 1e-9d);
+            Assert.AreEqual(0.7d, mixer.FilterAmount(DeckId.B), 1e-9d);
+            Assert.AreEqual(0.4d, mixer.PercTrim(DeckId.B), 1e-9d);
+            Assert.AreEqual(0.3d, mixer.MusicTrim(DeckId.B), 1e-9d);
+            Assert.AreEqual(0.6d, mixer.LineGain(DeckId.B), 1e-9d);
+        }
+
         private static void AssertGain(double gain)
         {
             Assert.GreaterOrEqual(gain, 0d);

@@ -1,3 +1,4 @@
+using DeckRogue.Core;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -11,6 +12,7 @@ namespace DeckRogue.Client
         private readonly System.Action _onContinue;
         private readonly System.Action _onSave;
         private readonly System.Action _onMainMenu;
+        private GameObject _choices;
 
         public PauseMenuPanel(
             Transform parent,
@@ -40,7 +42,7 @@ namespace DeckRogue.Client
             ShellUi.Label(
                 _root.transform,
                 "Title",
-                "PAUSED",
+                Locale.Pick("PAUSED", "ПАУЗА"),
                 56,
                 TextAnchor.MiddleCenter,
                 ink,
@@ -54,13 +56,13 @@ namespace DeckRogue.Client
                 22,
                 TextAnchor.MiddleCenter,
                 muted,
-                new Vector2(0.18f, 0.70f),
-                new Vector2(0.82f, 0.78f));
+                new Vector2(0.18f, 0.78f),
+                new Vector2(0.82f, 0.86f));
 
             ShellUi.Button(
                 _root.transform,
                 "Continue",
-                "CONTINUE",
+                Locale.Pick("CONTINUE", "ПРОДОЛЖИТЬ"),
                 32,
                 new Vector2(0.28f, 0.52f),
                 new Vector2(0.72f, 0.64f),
@@ -75,7 +77,7 @@ namespace DeckRogue.Client
             ShellUi.Button(
                 _root.transform,
                 "Save",
-                "SAVE",
+                Locale.Pick("SAVE", "СОХРАНИТЬ"),
                 28,
                 new Vector2(0.28f, 0.38f),
                 new Vector2(0.72f, 0.49f),
@@ -90,7 +92,7 @@ namespace DeckRogue.Client
             ShellUi.Button(
                 _root.transform,
                 "MainMenu",
-                "MAIN MENU",
+                Locale.Pick("MAIN MENU", "В МЕНЮ"),
                 26,
                 new Vector2(0.28f, 0.22f),
                 new Vector2(0.72f, 0.34f),
@@ -107,6 +109,79 @@ namespace DeckRogue.Client
         {
             if (_status != null)
                 _status.text = text ?? "";
+        }
+
+        /// <summary>
+        /// Owned consoles. The worn one is marked. An empty list asks for a console click.
+        /// </summary>
+        public void SetConsoles(
+            string[] ids,
+            string[] titles,
+            string wornId,
+            System.Action<string> onEquip)
+        {
+            if (_choices != null)
+            {
+                _choices.SetActive(false);
+                Object.Destroy(_choices);
+                _choices = null;
+            }
+
+            _choices = new GameObject("ConsoleChoices");
+            _choices.transform.SetParent(_root.transform, false);
+            var row = _choices.AddComponent<RectTransform>();
+            row.anchorMin = new Vector2(0.08f, 0.645f);
+            row.anchorMax = new Vector2(0.92f, 0.76f);
+            row.offsetMin = Vector2.zero;
+            row.offsetMax = Vector2.zero;
+
+            Color ink = new Color(0.97f, 0.96f, 0.92f, 1f);
+            Color muted = new Color(0.60f, 0.66f, 0.70f, 1f);
+            Color cta = new Color(0.10f, 0.36f, 0.35f, 1f);
+            Color face = new Color(0.12f, 0.16f, 0.22f, 1f);
+
+            if (ids == null || ids.Length == 0)
+            {
+                ShellUi.Label(
+                    _choices.transform,
+                    "Hint",
+                    Locale.Pick("Press the console, not a deck.", "Нажми пульт, не деку."),
+                    22,
+                    TextAnchor.MiddleCenter,
+                    muted,
+                    Vector2.zero,
+                    Vector2.one);
+                return;
+            }
+
+            int count = ids.Length;
+            if (titles == null || titles.Length < count)
+                count = titles == null ? 0 : titles.Length;
+            if (count < 1)
+                return;
+
+            float gap = 0.012f;
+            float width = (1f - gap * (count - 1)) / count;
+            for (int i = 0; i < count; i++)
+            {
+                string id = ids[i];
+                bool worn = string.Equals(id, wornId, System.StringComparison.Ordinal);
+                float x = i * (width + gap);
+                ShellUi.Button(
+                    _choices.transform,
+                    "Wear" + i,
+                    titles[i] ?? "",
+                    count > 4 ? 16 : 20,
+                    new Vector2(x, 0.08f),
+                    new Vector2(x + width, 0.92f),
+                    worn ? cta : face,
+                    worn ? ink : muted,
+                    () =>
+                    {
+                        if (onEquip != null)
+                            onEquip(id);
+                    });
+            }
         }
 
         public void Destroy()

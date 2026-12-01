@@ -1,3 +1,5 @@
+using DeckRogue.Core;
+
 namespace DeckRogue.Core.Run
 {
     /// <summary>Named crew who speak story beats across the campaign.</summary>
@@ -15,7 +17,7 @@ namespace DeckRogue.Core.Run
         public string Role { get; }
 
         public string Badge =>
-            string.IsNullOrEmpty(Role) ? DisplayName : DisplayName + " · " + Role;
+            string.IsNullOrEmpty(Role) ? DisplayName : DisplayName + " · " + CampaignCast.RoleName(Id, Role);
     }
 
     /// <summary>
@@ -87,6 +89,41 @@ namespace DeckRogue.Core.Run
             "cast_festival_choir",
             "Festival Choir",
             "Citywide voice");
+
+        public static string RoleName(string id, string english)
+        {
+            switch (id)
+            {
+                case "cast_mira_vance":
+                    return Locale.Pick(english, "Промоутер");
+                case "cast_you":
+                    return Locale.Pick(english, "Гостевой диджей");
+                case "cast_kid_voltage":
+                    return Locale.Pick(english, "Соперник");
+                case "cast_nyx":
+                    return Locale.Pick(english, "Техник склада");
+                case "cast_coil":
+                    return Locale.Pick(english, "Резидент фабрики");
+                case "cast_the_antenna":
+                    return Locale.Pick(english, "Голос Сигнала");
+                case "cast_echo_vale":
+                    return Locale.Pick(english, "Хозяйка лаунжа");
+                case "cast_chrome":
+                    return Locale.Pick(english, "Шкипер пирса");
+                case "cast_static_crown":
+                    return Locale.Pick(english, "Диджей трона");
+                case "cast_glass_warden":
+                    return Locale.Pick(english, "Хранитель собора");
+                case "cast_broker":
+                    return Locale.Pick(english, "Ночная биржа");
+                case "cast_relay":
+                    return Locale.Pick(english, "Бегун по крышам");
+                case "cast_festival_choir":
+                    return Locale.Pick(english, "Голос города");
+                default:
+                    return english ?? "";
+            }
+        }
 
         public static CastMember[] All
         {

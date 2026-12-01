@@ -1,13 +1,19 @@
 using System.Globalization;
+using DeckRogue.Core;
 using DeckRogue.Core.Run;
 
 namespace DeckRogue.Audio
 {
     /// <summary>
-    /// English run strip. Act1 is the default night loop; P0 ClubDirector Apply stays available.
+    /// Run strip in the language chosen in Settings. Act1 is the default night loop.
     /// </summary>
     public static class RunChrome
     {
+        private static string L(string english, string russian)
+        {
+            return Locale.Pick(english, russian);
+        }
+
         public static void Apply(ref BoothSnapshot snapshot, ClubReadout readout)
         {
             int hype = (int)System.Math.Round(readout.Hype);
@@ -23,7 +29,7 @@ namespace DeckRogue.Audio
             snapshot.ShowRunBanner = readout.Phase == RunPhase.Result || readout.Phase == RunPhase.FinalResult;
             snapshot.RunStatus = snapshot.ShowRunBanner ? Outcome(readout) : "";
             snapshot.RunAction = Action(readout);
-            snapshot.SecondaryRunAction = readout.Phase == RunPhase.FinalResult ? "Again" : "";
+            snapshot.SecondaryRunAction = readout.Phase == RunPhase.FinalResult ? L("Again", "Ещё раз") : "";
         }
 
         /// <summary>
@@ -68,18 +74,18 @@ namespace DeckRogue.Audio
             if (string.IsNullOrEmpty(club) || club == readout.ClubId)
                 club = string.IsNullOrEmpty(readout.ClubId) ? "—" : readout.ClubId;
             if (readout.IsBoss)
-                club += " · boss";
+                club += L(" · boss", " · босс");
             snapshot.Act1ClubId = club;
             snapshot.Act1Phase = Act1Phase(readout.Phase);
-            snapshot.Act1Hype = "Hype "
+            snapshot.Act1Hype = L("Hype ", "Хайп ")
                 + ((int)System.Math.Round(readout.Hype)).ToString(CultureInfo.InvariantCulture)
                 + " / "
                 + ((int)System.Math.Round(readout.TargetHype)).ToString(CultureInfo.InvariantCulture);
-            snapshot.Act1CueReady = readout.CueReady ? "CUE READY" : "cue —";
-            snapshot.Act1LastScoreKind = readout.LastScoreKind ?? "";
-            snapshot.Act1Debug = "club "
+            snapshot.Act1CueReady = readout.CueReady ? L("CUE READY", "КЬЮ ГОТОВ") : L("cue —", "кью —");
+            snapshot.Act1LastScoreKind = UiSpeech.Score(readout.LastScoreKind);
+            snapshot.Act1Debug = L("club ", "клуб ")
                 + readout.ClubIndex.ToString(CultureInfo.InvariantCulture)
-                + " · crate "
+                + L(" · crate ", " · ящик ")
                 + readout.CrateCount.ToString(CultureInfo.InvariantCulture);
 
             // Main chrome from Act1 (not P0 ClubDirector).
@@ -89,15 +95,17 @@ namespace DeckRogue.Audio
             snapshot.TargetHype = (int)System.Math.Round(readout.TargetHype);
             snapshot.CrowdBand = hype >= 70 ? 2 : (hype >= 40 ? 1 : 0);
             snapshot.Venue = Venue(readout.ClubId);
-            snapshot.GoalLabel = Act1BriefingGoal(readout.ClubId);
+            snapshot.GoalLabel = Act1BriefingGoal(readout.ClubId, readout.ClubIndex, readout.IsBoss);
             if (readout.Phase == RunPhase.PreClub && readout.ClubIndex > 0)
-                snapshot.GoalLabel += Act1HeardTail(readout.ClubId);
+                snapshot.GoalLabel += Act1HeardTail(readout.ClubId, readout.IsBoss);
             snapshot.SetLabel = Act1SetLine(readout);
             snapshot.ClockLabel = Act1ClockLine(core, readout.Phase);
             snapshot.ShowRunBanner = readout.Phase == RunPhase.Result || readout.Phase == RunPhase.FinalResult;
             snapshot.RunStatus = snapshot.ShowRunBanner ? Act1Outcome(readout) : "";
             snapshot.RunAction = Act1Action(readout);
-            snapshot.SecondaryRunAction = readout.Phase == RunPhase.FinalResult ? "Again" : "";
+            snapshot.SecondaryRunAction = readout.Phase == RunPhase.FinalResult && readout.Outcome == SetOutcome.Win
+                ? L("Again", "Ещё раз")
+                : "";
         }
 
         public static string Venue(string clubId)
@@ -113,31 +121,108 @@ namespace DeckRogue.Audio
         /// </summary>
         public static string Act1BriefingGoal(string clubId)
         {
-            if (clubId == Act1ClubIds.WarehousePulse)
-                return "Long lines — keep B ready";
-            if (clubId == Act1ClubIds.BassFactory)
-                return "Heavy low end, keep it clean";
-            if (clubId == Act1ClubIds.TheSignal)
-                return "Hold the signal, then break through";
-            if (clubId == Act1ClubIds.NeonBasement || clubId == ClubDirector.NeonBasementId)
-                return "Warm floor, clean transitions";
-            return "Push Hype to the target";
+            return Act1BriefingGoal(clubId, 0, false);
         }
 
         /// <summary>
-        /// Pre-club line for every night after the first. Tells the player what the room wants to hear.
+        /// Opening club and bosses keep their flavor line. Later ordinary clubs win on the Hype number.
+        /// The RoomDemand taste list is named on the door in both languages, including club 0 and bosses.
         /// </summary>
-        private static string Act1HeardTail(string clubId)
+        public static string Act1BriefingGoal(string clubId, int clubIndex, bool isBoss)
         {
+            string english;
+            string russian;
+            if (clubIndex > 0 && !isBoss)
+            {
+                if (clubId == Act1ClubIds.WarehousePulse)
+                {
+                    english = "Long lines — hit the Hype number on the clock";
+                    russian = "Длинные очереди — добери хайп по часам";
+                }
+                else if (clubId == Act1ClubIds.BassFactory)
+                {
+                    english = "Heavy low end — hit the Hype number on the clock";
+                    russian = "Тяжёлый низ — добери хайп по часам";
+                }
+                else if (clubId == Act1ClubIds.NeonBasement || clubId == ClubDirector.NeonBasementId)
+                {
+                    english = "Warm floor — hit the Hype number on the clock";
+                    russian = "Тёплый пол — добери хайп по часам";
+                }
+                else
+                {
+                    english = "Hit the Hype number on the clock";
+                    russian = "Добери хайп по часам";
+                }
+            }
+            else if (clubId == Act1ClubIds.WarehousePulse)
+            {
+                english = "Long lines — keep B ready";
+                russian = "Длинные очереди — держи B готовой";
+            }
+            else if (clubId == Act1ClubIds.BassFactory)
+            {
+                english = "Heavy low end, keep it clean";
+                russian = "Тяжёлый низ, держи его чистым";
+            }
+            else if (clubId == Act1ClubIds.TheSignal)
+            {
+                english = "Hold the signal, then break through";
+                russian = "Держи сигнал, потом прорвись";
+            }
+            else if (clubId == Act1ClubIds.NeonBasement || clubId == ClubDirector.NeonBasementId)
+            {
+                english = "Warm floor, clean transitions";
+                russian = "Тёплый пол, чистые переходы";
+            }
+            else
+            {
+                english = "Push Hype to the target";
+                russian = "Добери хайп до цели";
+            }
+
+            return WithTaste(clubId, english, russian);
+        }
+
+        /// <summary>
+        /// Canonical GenreFits ids lead the line so the taste is on the door. Same tokens in both languages.
+        /// </summary>
+        private static string WithTaste(string clubId, string english, string russian)
+        {
+            string list = TasteList(clubId);
+            if (list.Length == 0)
+                return L(english, russian);
+            return L(list + " · " + english, list + " · " + russian);
+        }
+
+        private static string TasteList(string clubId)
+        {
+            string[] genres = RoomDemand.Genres(clubId);
+            if (genres == null || genres.Length == 0)
+                return "";
+            return string.Join(", ", genres);
+        }
+
+        /// <summary>
+        /// Pre-club line after the opening club. A record the room knows is a bonus lift on ordinary nights.
+        /// Bosses keep the heard-gate line.
+        /// </summary>
+        private static string Act1HeardTail(string clubId, bool isBoss)
+        {
+            if (isBoss)
+            {
+                if (clubId == Act1ClubIds.TheSignal)
+                    return L(". Play a night record clean, or land two clean mixes.", ". Сыграй ночную пластинку чисто или посади два чистых микса.");
+                return "";
+            }
+
             if (clubId == Act1ClubIds.NeonBasement || clubId == ClubDirector.NeonBasementId)
-                return ". Play a house record clean, or land two clean mixes.";
+                return L(". A house record the room knows is a bonus lift.", ". Хаус, который зал знает, даёт бонус.");
             if (clubId == Act1ClubIds.WarehousePulse)
-                return ". Play a warehouse line clean, or land two clean mixes.";
+                return L(". A warehouse line the room knows is a bonus lift.", ". Складская линия, которую зал знает, даёт бонус.");
             if (clubId == Act1ClubIds.BassFactory)
-                return ". Play a bass-tech record clean, or land two clean mixes.";
-            if (clubId == Act1ClubIds.TheSignal)
-                return ". Play a night record clean, or land two clean mixes.";
-            return "";
+                return L(". A bass-tech record the room knows is a bonus lift.", ". Бас-тех, который зал знает, даёт бонус.");
+            return L(". A record the room knows is a bonus lift.", ". Пластинка, которую зал знает, даёт бонус.");
         }
 
         private static string Act1Phase(RunPhase phase)
@@ -145,15 +230,15 @@ namespace DeckRogue.Audio
             switch (phase)
             {
                 case RunPhase.PreClub:
-                    return "PreClub";
+                    return L("Before the set", "До сета");
                 case RunPhase.Performing:
-                    return "Performing";
+                    return L("Live", "В эфире");
                 case RunPhase.Result:
-                    return "Result";
+                    return L("Result", "Итог");
                 case RunPhase.Reward:
-                    return "Reward";
+                    return L("Reward", "Награда");
                 case RunPhase.FinalResult:
-                    return "FinalResult";
+                    return L("Night over", "Конец ночи");
                 default:
                     return phase.ToString();
             }
@@ -162,16 +247,16 @@ namespace DeckRogue.Audio
         private static string Act1SetLine(Act1UiReadout readout)
         {
             int number = readout.ClubIndex + 1;
-            string text = "club " + number.ToString(CultureInfo.InvariantCulture) + "/"
+            string text = L("club ", "клуб ") + number.ToString(CultureInfo.InvariantCulture) + "/"
                 + Act1Route.ClubCount.ToString(CultureInfo.InvariantCulture);
             if (readout.IsBoss)
-                text += " · boss";
+                text += L(" · boss", " · босс");
             if (readout.Phase == RunPhase.PreClub)
-                return text + " · briefing";
+                return text + L(" · briefing", " · брифинг");
             if (readout.Phase == RunPhase.Performing)
-                return text + " · live";
+                return text + L(" · live", " · эфир");
             if (readout.Phase == RunPhase.Reward)
-                return text + " · reward";
+                return text + L(" · reward", " · награда");
             return text;
         }
 
@@ -179,26 +264,26 @@ namespace DeckRogue.Audio
         {
             double remaining = core.RemainingSeconds;
             if (phase == RunPhase.PreClub)
-                return "set length " + Clock(remaining);
+                return L("set length ", "длина сета ") + Clock(remaining);
             if (phase == RunPhase.Performing)
-                return "left " + Clock(remaining);
+                return L("left ", "осталось ") + Clock(remaining);
             return "";
         }
 
         private static string Act1Action(Act1UiReadout readout)
         {
             if (readout.Phase == RunPhase.PreClub)
-                return "Start set";
+                return L("Start set", "Начать сет");
             if (readout.Phase == RunPhase.Result)
-            {
-                if (readout.IsBoss && readout.ClubIndex < Act1Route.ClubCount - 1)
-                    return "Next act";
-                return "To reward";
-            }
+                return L("Next", "Дальше");
             if (readout.Phase == RunPhase.Reward)
                 return "";
             if (readout.Phase == RunPhase.FinalResult)
-                return "Main menu";
+            {
+                if (readout.Outcome == SetOutcome.Win)
+                    return L("To the day", "В день");
+                return L("From the top", "С начала");
+            }
             return "";
         }
 
@@ -206,13 +291,13 @@ namespace DeckRogue.Audio
         {
             string lead;
             if (readout.Phase == RunPhase.FinalResult)
-                lead = readout.Outcome == SetOutcome.Win ? "Night cleared" : "Defeat";
+                lead = readout.Outcome == SetOutcome.Win ? L("Night cleared", "Ночь взята") : L("Defeat", "Поражение");
             else if (readout.Outcome == SetOutcome.Win)
-                lead = "Club cleared";
+                lead = L("Club cleared", "Клуб взят");
             else if (readout.Outcome == SetOutcome.Lose)
-                lead = "Defeat";
+                lead = L("Defeat", "Поражение");
             else
-                lead = "Set over";
+                lead = L("Set over", "Сет окончен");
 
             string reason = Act1Reason(readout.ReasonId);
             if (reason.Length == 0)
@@ -222,48 +307,51 @@ namespace DeckRogue.Audio
 
         public static string Act1Reason(string reasonId)
         {
+            if (LossFault.Of(reasonId) != LossFault.Kind.None)
+                return LossFault.Line(reasonId);
+
             if (reasonId == Act1RunDirector.ReasonTargetMet)
-                return "crowd target hit";
+                return L("crowd target hit", "цель зала взята");
             if (reasonId == Act1RunDirector.ReasonAct1Clear)
-                return "Signal broken — Act1 clear";
+                return L("Signal broken — Act1 clear", "сигнал сломан — акт I закрыт");
             if (reasonId == Act1RunDirector.ReasonTimeout)
-                return "time ran out before Hype hit the target";
+                return L("time ran out before Hype hit the target", "время вышло, хайп не добрал цель");
             if (reasonId == Act1RunDirector.ReasonHypeFloor)
-                return "the floor went cold — Hype hit zero";
+                return L("the floor went cold — Hype hit zero", "пол остыл — хайп упал в ноль");
             if (reasonId == Act1RunDirector.ReasonWarehouseRule)
-                return "Warehouse: need a B prep or no stale groove";
+                return L("Warehouse: need a B prep or no stale groove", "склад: нужна подготовка B, без застоя");
             if (reasonId == Act1RunDirector.ReasonBassRule)
-                return "Bass Factory: dirty low end or no clean transition";
+                return L("Bass Factory: dirty low end or no clean transition", "фабрика: грязный низ или нет чистого перехода");
             if (reasonId == Act1RunDirector.ReasonSignalLock)
-                return "signal lock: Hype too low at mid-set";
+                return L("signal lock: Hype too low at mid-set", "замок сигнала: хайп слишком низок к середине");
             if (reasonId == Act1RunDirector.ReasonSignalSurge)
-                return "signal surge: need a Drop and CueReady honor";
+                return L("signal surge: need a Drop and CueReady honor", "рывок сигнала: нужен дроп и взятый кью");
             if (reasonId == Act1RunDirector.ReasonSignalClear)
-                return "Signal broken — the night continues uptown";
+                return L("Signal broken — the night continues uptown", "сигнал сломан — ночь идёт в аптаун");
             if (reasonId == Act1RunDirector.ReasonThroneClear)
-                return "Throne taken — the city can hear you";
+                return L("Throne taken — the city can hear you", "трон взят — город тебя слышит");
             if (reasonId == Act1RunDirector.ReasonCampaignClear)
-                return "the city has its nights back";
+                return L("the city has its nights back", "у города снова свои ночи");
             if (reasonId == Act1RunDirector.ReasonDreamStale)
-                return "dream lounge: the groove went stale";
+                return L("dream lounge: the groove went stale", "лаунж: грув застоялся");
             if (reasonId == Act1RunDirector.ReasonRaveDrop)
-                return "rave district: need a drop and a clean";
+                return L("rave district: need a drop and a clean", "рейв-район: нужен дроп и чистый");
             if (reasonId == Act1RunDirector.ReasonPierBass)
-                return "chrome pier: zero bass clashes";
+                return L("chrome pier: zero bass clashes", "пирс: ноль конфликтов баса");
             if (reasonId == Act1RunDirector.ReasonThroneLock)
-                return "throne: hype too low at mid-set";
+                return L("throne: hype too low at mid-set", "трон: хайп слишком низок к середине");
             if (reasonId == Act1RunDirector.ReasonThroneSurge)
-                return "throne: need a drop and a cue";
+                return L("throne: need a drop and a cue", "трон: нужен дроп и кью");
             if (reasonId == Act1RunDirector.ReasonCathedralEcho)
-                return "cathedral: need two taste cleans";
+                return L("cathedral: need two taste cleans", "собор: нужны два чистых по вкусу зала");
             if (reasonId == Act1RunDirector.ReasonExchangeUnpaid)
-                return "exchange: drop without a dirty bass";
+                return L("exchange: drop without a dirty bass", "биржа: дроп без грязного баса");
             if (reasonId == Act1RunDirector.ReasonRelayLine)
-                return "relay: cue without going stale";
+                return L("relay: cue without going stale", "реле: кью без застоя");
             if (reasonId == Act1RunDirector.ReasonFestivalLock)
-                return "festival: hype too low at mid-set";
+                return L("festival: hype too low at mid-set", "фестиваль: хайп слишком низок к середине");
             if (reasonId == Act1RunDirector.ReasonFestivalSurge)
-                return "festival: need a drop plus taste";
+                return L("festival: need a drop plus taste", "фестиваль: нужен дроп и вкус зала");
             return Reason(reasonId);
         }
 
@@ -272,26 +360,26 @@ namespace DeckRogue.Audio
             switch (rule)
             {
                 case ClubRuleId.MaintainEnergy:
-                    return "hold the energy";
+                    return L("hold the energy", "держи энергию");
                 case ClubRuleId.CleanDrop:
-                    return "land at least one clean drop";
+                    return L("land at least one clean drop", "посади хотя бы один чистый дроп");
                 default:
-                    return "Push Hype to the target";
+                    return L("Push Hype to the target", "Добери хайп до цели");
             }
         }
 
         public static string Reason(string reasonId)
         {
             if (reasonId == ClubDirector.ReasonTargetMet)
-                return "crowd target hit";
+                return L("crowd target hit", "цель зала взята");
             if (reasonId == ClubDirector.ReasonTimeout)
-                return "time ran out before Hype hit the target";
+                return L("time ran out before Hype hit the target", "время вышло, хайп не добрал цель");
             if (reasonId == ClubDirector.ReasonHypeFloor)
-                return "the floor went cold — Hype stayed at zero for a phrase";
+                return L("the floor went cold — Hype stayed at zero for a phrase", "пол остыл — хайп держался на нуле целую фразу");
             if (reasonId == ClubDirector.ReasonCleanDropMissing)
-                return "no clean drop landed";
+                return L("no clean drop landed", "чистый дроп не сел");
             if (reasonId == ClubDirector.ReasonEnergyLost)
-                return "set energy collapsed";
+                return L("set energy collapsed", "энергия сета схлопнулась");
             return "";
         }
 
@@ -301,32 +389,32 @@ namespace DeckRogue.Audio
             int count = readout.SetCount > 0 ? readout.SetCount : ClubDirector.SetCount;
             if (number < 1)
                 number = 1;
-            string text = "set " + number.ToString(CultureInfo.InvariantCulture)
+            string text = L("set ", "сет ") + number.ToString(CultureInfo.InvariantCulture)
                 + "/" + count.ToString(CultureInfo.InvariantCulture);
             if (readout.Phase == RunPhase.PreClub)
-                return text + " · not started";
+                return text + L(" · not started", " · не начат");
             if (readout.Phase == RunPhase.Performing)
-                return text + " · live";
+                return text + L(" · live", " · эфир");
             return text;
         }
 
         private static string ClockLine(ClubReadout readout)
         {
             if (readout.Phase == RunPhase.PreClub)
-                return "set length " + Clock(readout.RemainingSeconds);
+                return L("set length ", "длина сета ") + Clock(readout.RemainingSeconds);
             if (readout.Phase == RunPhase.Performing)
-                return "left " + Clock(readout.RemainingSeconds);
+                return L("left ", "осталось ") + Clock(readout.RemainingSeconds);
             return "";
         }
 
         private static string Action(ClubReadout readout)
         {
             if (readout.Phase == RunPhase.PreClub)
-                return "Start set";
+                return L("Start set", "Начать сет");
             if (readout.Phase == RunPhase.Result)
-                return "Next set";
+                return L("Next set", "Следующий сет");
             if (readout.Phase == RunPhase.FinalResult)
-                return "Main menu";
+                return L("Main menu", "В меню");
             return "";
         }
 
@@ -334,13 +422,13 @@ namespace DeckRogue.Audio
         {
             string lead;
             if (readout.Phase == RunPhase.FinalResult)
-                lead = readout.Outcome == SetOutcome.Win ? "Run victory" : "Defeat";
+                lead = readout.Outcome == SetOutcome.Win ? L("Run victory", "Ночь взята") : L("Defeat", "Поражение");
             else if (readout.Outcome == SetOutcome.Win)
-                lead = "Set victory";
+                lead = L("Set victory", "Сет взят");
             else if (readout.Outcome == SetOutcome.Lose)
-                lead = "Defeat";
+                lead = L("Defeat", "Поражение");
             else
-                lead = "Set over";
+                lead = L("Set over", "Сет окончен");
 
             string reason = Reason(readout.ReasonId);
             if (reason.Length == 0)

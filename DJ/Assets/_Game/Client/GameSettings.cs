@@ -1,3 +1,4 @@
+using DeckRogue.Core;
 using DeckRogue.Core.Save;
 using UnityEngine;
 
@@ -44,6 +45,7 @@ namespace DeckRogue.Client
             Language = string.IsNullOrEmpty(settings.Language)
                 ? SettingsData.DefaultLanguage
                 : settings.Language;
+            Locale.Set(Language);
             TutorialCompleted = settings.TutorialCompleted;
             Fullscreen = settings.Fullscreen;
             ScreenWidth = settings.ScreenWidth;

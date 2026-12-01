@@ -103,6 +103,41 @@ namespace DeckRogue.Core.Tests
         }
 
         [Test]
+        public void CueReady_ForceReady_StaysWhileLoadedAndIdle_EvenIfNotQueued()
+        {
+            var time = new ManualTimeProvider { Now = 0d };
+            var clock = new MusicClock(time, MusicClock.ReferenceBpm, 0d, 0d);
+            var tracker = new CueReadyTracker();
+
+            tracker.ForceReady(DeckId.B);
+            Assert.IsFalse(tracker.IsCueReady(DeckId.B));
+
+            tracker.Tick(clock, DeckId.B, loaded: true, queued: false, playing: false);
+            Assert.IsTrue(tracker.IsCueReady(DeckId.B));
+            Assert.IsFalse(tracker.IsCueReady(DeckId.A));
+
+            tracker.Tick(clock, DeckId.B, true, queued: false, playing: false);
+            Assert.IsTrue(tracker.IsCueReady(DeckId.B));
+
+            tracker.Tick(clock, DeckId.B, true, false, playing: true);
+            Assert.IsFalse(tracker.IsCueReady(DeckId.B));
+            tracker.Tick(clock, DeckId.B, true, queued: false, playing: false);
+            Assert.IsFalse(tracker.IsCueReady(DeckId.B));
+
+            tracker.ForceReady(DeckId.A);
+            tracker.Tick(clock, DeckId.A, loaded: false, queued: true, playing: false);
+            Assert.IsFalse(tracker.IsCueReady(DeckId.A));
+            tracker.Tick(clock, DeckId.A, true, queued: false, playing: false);
+            Assert.IsFalse(tracker.IsCueReady(DeckId.A));
+
+            tracker.ForceReady(DeckId.A);
+            tracker.Tick(clock, DeckId.A, true, queued: false, playing: false);
+            Assert.IsTrue(tracker.IsCueReady(DeckId.A));
+            tracker.Reset();
+            Assert.IsFalse(tracker.IsCueReady(DeckId.A));
+        }
+
+        [Test]
         public void PhraseLoadQueue_HoldsUntilPhraseStart()
         {
             var time = new ManualTimeProvider { Now = 1d };

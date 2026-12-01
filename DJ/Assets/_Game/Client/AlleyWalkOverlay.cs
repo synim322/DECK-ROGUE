@@ -1,21 +1,37 @@
 using System.Globalization;
+using DeckRogue.Core;
 using DeckRogue.Core.Meta;
 using DeckRogue.Core.Save;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace DeckRogue.Client
 {
     /// <summary>
-    /// Thirty-second alley on top of the day hub. No booth, no Hype, no fader.
-    /// Hold «Вести» to walk the dog. Coins land only at 0:00.
+    /// Thirty-second three-lane alley on the day hub. The DJ and the dog each hold a lane.
+    /// Coins land only when the run clears. A crash pays nothing.
     /// </summary>
     public static class AlleyWalkOverlay
     {
-        private const float WalkSeconds = 30f;
+        private const float FieldLeft = 0.18f;
+        private const float FieldRight = 0.82f;
+        private const float FieldBottom = 0.20f;
+        private const float FieldTop = 0.78f;
+        private const float LaneGap = 0.012f;
+        private const float HazardNear = 0.24f;
+        private const float HazardFar = 0.74f;
+        private const float HazardHalf = 0.032f;
+        private const float InkPx = 2f;
+        private const int HazardSlots = 32;
 
-        public static void Open(Transform parent)
+        private const float DjFoot = 0.205f;
+        private const float DjHead = 0.33f;
+        private const float DogFoot = 0.30f;
+        private const float DogHead = 0.59f;
+
+        public static void Open(Transform parent, System.Action done = null)
         {
             if (parent == null || parent.Find("AlleyWalk") != null)
                 return;
@@ -28,7 +44,10 @@ namespace DeckRogue.Client
             if (!profile.WalkAvailable)
                 return;
 
-            bool thickLeash = profile.Owns(DeckCatalog.SpareLeashId);
+            int level = profile.WalkLevel;
+            bool leash = profile.Owns(DeckCatalog.SpareLeashId);
+            int seed = save.Document.HubDay * 17 + 3;
+            var run = new WalkRun(level, seed, leash);
 
             var alleyObject = new GameObject("AlleyWalk");
             alleyObject.transform.SetParent(parent, false);
@@ -37,133 +56,148 @@ namespace DeckRogue.Client
 
             AlleyTicker ticker = alleyObject.AddComponent<AlleyTicker>();
 
-            Image edge = ShellUi.FullBleed(alleyObject.transform, "Edge", DayHubPalette.Soot);
-            Image day = ShellUi.Panel(edge.transform, "Day", DayHubPalette.Day, Vector2.zero, Vector2.one, true);
-            day.rectTransform.offsetMin = new Vector2(2f, 2f);
-            day.rectTransform.offsetMax = new Vector2(-2f, -2f);
+            Image edge = ShellUi.FullBleed(alleyObject.transform, "Edge", DayLightPalette.Ink);
+            Image day = ShellUi.Panel(edge.transform, "Day", DayLightPalette.Sky, Vector2.zero, Vector2.one, true);
+            day.rectTransform.offsetMin = new Vector2(InkPx, InkPx);
+            day.rectTransform.offsetMax = new Vector2(-InkPx, -InkPx);
             Transform face = day.transform;
 
-            ShellUi.Panel(face, "Wall", DayHubPalette.Concrete, new Vector2(0f, 0.40f), new Vector2(1f, 0.76f));
-            for (int i = 0; i < 5; i++)
-            {
-                float x = 0.16f + i * 0.15f;
-                ShellUi.Panel(
-                    face,
-                    "Bar" + i.ToString(CultureInfo.InvariantCulture),
-                    DayHubPalette.Soot,
-                    new Vector2(x, 0.42f),
-                    new Vector2(x + 0.018f, 0.74f));
-            }
-
-            ShellUi.Panel(face, "Curb", DayHubPalette.Soot, new Vector2(0f, 0.36f), new Vector2(1f, 0.42f));
-            ShellUi.Panel(face, "Ground", DayHubPalette.Day, new Vector2(0f, 0f), new Vector2(1f, 0.36f));
-            ShellUi.Panel(face, "Puddle", DayHubPalette.Plate, new Vector2(0.62f, 0.10f), new Vector2(0.84f, 0.20f));
-
-            float half = thickLeash ? 0.028f : 0.008f;
+            ShellUi.Panel(face, "WallL", DayLightPalette.Concrete, new Vector2(0f, FieldBottom), new Vector2(FieldLeft, FieldTop));
+            ShellUi.Panel(face, "WallR", DayLightPalette.Concrete, new Vector2(FieldRight, FieldBottom), new Vector2(1f, FieldTop));
             ShellUi.Panel(
                 face,
-                "Leash",
-                DayHubPalette.Copper,
-                new Vector2(0.04f, 0.30f - half),
-                new Vector2(0.24f, 0.30f + half));
+                "LaneBed",
+                DayLightPalette.LaneLine,
+                new Vector2(FieldLeft, FieldBottom),
+                new Vector2(FieldRight, FieldTop));
+            int laneCount = WalkRun.LaneCount;
+            for (int i = 0; i < laneCount; i++)
+            {
+                float x0;
+                float x1;
+                LaneSpan(i, out x0, out x1);
+                ShellUi.Panel(
+                    face,
+                    "Lane" + i.ToString(CultureInfo.InvariantCulture),
+                    DayLightPalette.Lane,
+                    new Vector2(x0, FieldBottom),
+                    new Vector2(x1, FieldTop));
+            }
 
-            RectTransform body = HubDog.Build(face, "Dog", new Vector2(0.18f, 0.16f), new Vector2(0.42f, 0.44f));
+            Image hazardRoot = ShellUi.Panel(face, "Hazards", new Color(0f, 0f, 0f, 0f), Vector2.zero, Vector2.one);
+            string markWords = Locale.Pick("DJ", "ДИ") + Locale.Pick("DOG", "ПЁС");
+            ShellUi.RequestGlyphs(ShellUi.ResolveFont(), markWords, 20, FontStyle.Normal);
+            var slots = new HazardSlot[HazardSlots];
+            for (int i = 0; i < slots.Length; i++)
+                slots[i] = BuildHazard(hazardRoot.transform, i);
+
+            RectTransform dj = BuildDj(face);
+            RectTransform dog = BuildDog(face);
 
             Text clock = ShellUi.Label(
                 face,
                 "Clock",
                 "0:30",
-                72,
+                56,
                 TextAnchor.MiddleCenter,
-                DayHubPalette.Soot,
-                new Vector2(0.22f, 0.86f),
-                new Vector2(0.78f, 0.99f));
-            clock.fontStyle = FontStyle.Bold;
+                DayLightPalette.Copper,
+                new Vector2(0.32f, 0.895f),
+                new Vector2(0.68f, 0.985f));
+            ShellUi.UseWeight(clock, FontStyle.Bold);
 
-            Image track = ShellUi.Panel(
+            Image trackInk = ShellUi.Panel(
                 face,
                 "Track",
-                DayHubPalette.Plate,
-                new Vector2(0.18f, 0.78f),
-                new Vector2(0.82f, 0.855f),
-                false);
-            Image fill = ShellUi.Panel(track.transform, "Fill", DayHubPalette.Copper, Vector2.zero, Vector2.one, false);
+                DayLightPalette.Ink,
+                new Vector2(0.32f, 0.825f),
+                new Vector2(0.68f, 0.88f));
+            Image track = ShellUi.Panel(trackInk.transform, "Paper", DayLightPalette.Paper, Vector2.zero, Vector2.one);
+            track.rectTransform.offsetMin = new Vector2(InkPx, InkPx);
+            track.rectTransform.offsetMax = new Vector2(-InkPx, -InkPx);
+            Image fill = ShellUi.Panel(track.transform, "Fill", DayLightPalette.Copper, Vector2.zero, new Vector2(0f, 1f));
 
-            Text pose = ShellUi.Label(
+            Text route = ShellUi.Label(
                 face,
-                "Pose",
-                "стоит",
-                36,
-                TextAnchor.MiddleCenter,
-                DayHubPalette.Soot,
-                new Vector2(0.18f, 0.44f),
-                new Vector2(0.46f, 0.52f));
+                "Route",
+                Locale.Pick("Day route ", "Маршрут ") + level.ToString(CultureInfo.InvariantCulture),
+                26,
+                TextAnchor.MiddleLeft,
+                DayLightPalette.Ink,
+                new Vector2(0.03f, 0.895f),
+                new Vector2(0.30f, 0.985f));
+            route.rectTransform.offsetMin = new Vector2(10f, 0f);
 
-            Image lead = ShellUi.Panel(
+            Image resultInk = ShellUi.Panel(
                 face,
-                "Lead",
-                DayHubPalette.Copper,
-                new Vector2(0.22f, 0.03f),
-                new Vector2(0.66f, 0.16f),
-                true);
-            Text leadLabel = ShellUi.Label(
-                lead.transform,
+                "Result",
+                DayLightPalette.Ink,
+                new Vector2(0.22f, 0.66f),
+                new Vector2(0.78f, 0.77f));
+            Image resultCard = ShellUi.Panel(resultInk.transform, "Card", DayLightPalette.Paper, Vector2.zero, Vector2.one);
+            resultCard.rectTransform.offsetMin = new Vector2(InkPx, InkPx);
+            resultCard.rectTransform.offsetMax = new Vector2(-InkPx, -InkPx);
+            Text result = ShellUi.Label(
+                resultCard.transform,
                 "Caption",
-                "Вести",
-                32,
+                "",
+                28,
                 TextAnchor.MiddleCenter,
-                DayHubPalette.Soot,
+                DayLightPalette.Ink,
                 Vector2.zero,
                 Vector2.one);
-            leadLabel.fontStyle = FontStyle.Bold;
-            WalkLeadHold hold = lead.gameObject.AddComponent<WalkLeadHold>();
+            ShellUi.UseWeight(result, FontStyle.Bold);
+            resultInk.gameObject.SetActive(false);
+
+            Button djLeft = NudgeButton(face, "DjLeft", Locale.Pick("DJ left", "ДИ влево"), 0, () => ticker.NudgeDj(-1));
+            Button djRight = NudgeButton(face, "DjRight", Locale.Pick("DJ right", "ДИ вправо"), 1, () => ticker.NudgeDj(1));
+            Button dogLeft = NudgeButton(face, "DogLeft", Locale.Pick("Dog left", "Пёс влево"), 2, () => ticker.NudgeDog(-1));
+            Button dogRight = NudgeButton(face, "DogRight", Locale.Pick("Dog right", "Пёс вправо"), 3, () => ticker.NudgeDog(1));
 
             Button leave = ShellUi.Button(
                 face,
                 "Leave",
-                "Уйти",
+                Locale.Pick("Leave", "Уйти"),
                 22,
-                new Vector2(0.02f, 0.03f),
-                new Vector2(0.16f, 0.11f),
-                DayHubPalette.Plate,
-                DayHubPalette.Cream,
+                new Vector2(0.78f, 0.885f),
+                new Vector2(0.97f, 0.975f),
+                DayLightPalette.Concrete,
+                DayLightPalette.Ink,
                 () => ticker.LeaveEarly());
-
-            var closed = new GameObject("Closed");
-            closed.transform.SetParent(face, false);
-            Stretch(closed.AddComponent<RectTransform>());
-            ShellUi.Label(
-                closed.transform,
-                "BackWord",
-                "Назад",
-                26,
-                TextAnchor.MiddleCenter,
-                DayHubPalette.Concrete,
-                new Vector2(0.70f, 0.09f),
-                new Vector2(0.96f, 0.17f));
-            ShellUi.Label(
-                closed.transform,
-                "Shut",
-                "закрыто",
-                22,
-                TextAnchor.MiddleCenter,
-                DayHubPalette.Concrete,
-                new Vector2(0.70f, 0.02f),
-                new Vector2(0.96f, 0.09f));
+            FreezeNavigation(leave);
 
             Button back = ShellUi.Button(
                 face,
                 "Back",
-                "Назад",
-                26,
-                new Vector2(0.70f, 0.03f),
-                new Vector2(0.96f, 0.15f),
-                DayHubPalette.Copper,
-                DayHubPalette.Soot,
+                Locale.Pick("Back", "Назад"),
+                22,
+                new Vector2(0.78f, 0.885f),
+                new Vector2(0.97f, 0.975f),
+                DayLightPalette.Copper,
+                DayLightPalette.Ink,
                 () => ticker.Back());
+            FreezeNavigation(back);
             back.gameObject.SetActive(false);
 
-            ticker.Bind(clock, fill.rectTransform, pose, hold, body, leave, closed, back, face);
+            ticker.Bind(
+                run,
+                clock,
+                fill.rectTransform,
+                result,
+                resultInk.gameObject,
+                dj,
+                dog,
+                leave,
+                back,
+                djLeft,
+                djRight,
+                dogLeft,
+                dogRight,
+                slots,
+                done);
+
+            EventSystem events = EventSystem.current;
+            if (events != null)
+                events.SetSelectedGameObject(null);
         }
 
         private static void Stretch(RectTransform rect)
@@ -174,213 +208,642 @@ namespace DeckRogue.Client
             rect.offsetMax = Vector2.zero;
         }
 
+        private static void LaneSpan(int lane, out float x0, out float x1)
+        {
+            int count = WalkRun.LaneCount;
+            if (count < 1)
+                count = 1;
+            if (lane < 0)
+                lane = 0;
+            if (lane >= count)
+                lane = count - 1;
+
+            float width = (FieldRight - FieldLeft - LaneGap * (count - 1)) / count;
+            x0 = FieldLeft + lane * (width + LaneGap);
+            x1 = x0 + width;
+        }
+
+        private static void ControlSlot(int index, out Vector2 min, out Vector2 max)
+        {
+            const float y0 = 0.02f;
+            const float y1 = 0.16f;
+            const float margin = 0.02f;
+            const float gap = 0.012f;
+            float width = (1f - margin * 2f - gap * 3f) / 4f;
+            float x = margin + index * (width + gap);
+            min = new Vector2(x, y0);
+            max = new Vector2(x + width, y1);
+        }
+
+        private static Button NudgeButton(
+            Transform parent,
+            string name,
+            string caption,
+            int slot,
+            UnityEngine.Events.UnityAction onClick)
+        {
+            Vector2 min;
+            Vector2 max;
+            ControlSlot(slot, out min, out max);
+            Button button = ShellUi.Button(
+                parent,
+                name,
+                caption,
+                22,
+                min,
+                max,
+                DayLightPalette.Paper,
+                DayLightPalette.Ink,
+                onClick);
+            FreezeNavigation(button);
+            ShellUi.UseWeight(button.GetComponentInChildren<Text>(), FontStyle.Bold);
+            return button;
+        }
+
+        private static void FreezeNavigation(Selectable selectable)
+        {
+            if (selectable == null)
+                return;
+            Navigation navigation = selectable.navigation;
+            navigation.mode = Navigation.Mode.None;
+            selectable.navigation = navigation;
+        }
+
+        private static RectTransform BuildDj(Transform parent)
+        {
+            Image root = ShellUi.Panel(
+                parent,
+                "Dj",
+                new Color(0f, 0f, 0f, 0f),
+                new Vector2(0.40f, DjFoot),
+                new Vector2(0.52f, DjHead));
+            Transform dj = root.transform;
+
+            // 24 by 14 cells, square on the 1920×1080 walk. Right shoe is lifted.
+            DjCell(dj, "Hair", DayLightPalette.Hair, 7, 13, 17, 14);
+            DjCell(dj, "HairL", DayLightPalette.Hair, 4, 12, 7, 13);
+            DjCell(dj, "HairR", DayLightPalette.Hair, 17, 12, 20, 13);
+            DjCell(dj, "BurnL", DayLightPalette.Hair, 8, 11, 9, 12);
+            DjCell(dj, "BurnR", DayLightPalette.Hair, 15, 11, 16, 12);
+            DjCell(dj, "Band", DayLightPalette.Paper, 7, 12, 17, 13);
+            DjCell(dj, "CupL", DayLightPalette.Paper, 4, 10, 6, 12);
+            DjCell(dj, "CupLowL", DayLightPalette.Paper, 4, 9, 8, 10);
+            DjCell(dj, "GlowL", DayLightPalette.BoothGlow, 6, 10, 8, 12);
+            DjCell(dj, "CupR", DayLightPalette.Paper, 18, 10, 20, 12);
+            DjCell(dj, "CupLowR", DayLightPalette.Paper, 16, 9, 20, 10);
+            DjCell(dj, "GlowR", DayLightPalette.BoothGlow, 16, 10, 18, 12);
+            DjCell(dj, "RimL", DayLightPalette.Ink, 2, 9, 4, 12);
+            DjCell(dj, "RimR", DayLightPalette.Ink, 20, 9, 22, 12);
+            DjCell(dj, "Fore", DayLightPalette.Skin, 9, 11, 15, 12);
+            DjCell(dj, "CheekL", DayLightPalette.Skin, 8, 10, 9, 11);
+            DjCell(dj, "EyeL", DayLightPalette.Ink, 9, 10, 11, 11);
+            DjCell(dj, "Bridge", DayLightPalette.Skin, 11, 10, 13, 11);
+            DjCell(dj, "EyeR", DayLightPalette.Ink, 13, 10, 15, 11);
+            DjCell(dj, "CheekR", DayLightPalette.Skin, 15, 10, 16, 11);
+            DjCell(dj, "ChinL", DayLightPalette.Skin, 8, 9, 11, 10);
+            DjCell(dj, "Mouth", DayLightPalette.Ink, 11, 9, 13, 10);
+            DjCell(dj, "ChinR", DayLightPalette.Skin, 13, 9, 16, 10);
+            DjCell(dj, "SeamL", DayLightPalette.Ink, 4, 6, 5, 9);
+            DjCell(dj, "SeamR", DayLightPalette.Ink, 19, 6, 20, 9);
+            DjCell(dj, "ShoulderL", DayLightPalette.Dj, 5, 8, 9, 9);
+            DjCell(dj, "CollarL", DayLightPalette.JacketTrim, 9, 8, 10, 9);
+            DjCell(dj, "Neck", DayLightPalette.Skin, 10, 8, 14, 9);
+            DjCell(dj, "CollarR", DayLightPalette.JacketTrim, 14, 8, 15, 9);
+            DjCell(dj, "ShoulderR", DayLightPalette.Dj, 15, 8, 19, 9);
+            DjCell(dj, "CuffL", DayLightPalette.JacketTrim, 5, 7, 7, 8);
+            DjCell(dj, "ChestL", DayLightPalette.Dj, 7, 7, 11, 8);
+            DjCell(dj, "Zip", DayLightPalette.JacketTrim, 11, 6, 13, 8);
+            DjCell(dj, "ChestR", DayLightPalette.Dj, 13, 7, 17, 8);
+            DjCell(dj, "CuffR", DayLightPalette.JacketTrim, 17, 7, 19, 8);
+            DjCell(dj, "HandL", DayLightPalette.Skin, 5, 6, 8, 7);
+            DjCell(dj, "JacketL", DayLightPalette.Dj, 8, 6, 11, 7);
+            DjCell(dj, "JacketR", DayLightPalette.Dj, 13, 6, 16, 7);
+            DjCell(dj, "HandR", DayLightPalette.Skin, 16, 6, 19, 7);
+            DjCell(dj, "HipL", DayLightPalette.Ink, 2, 5, 3, 6);
+            DjCell(dj, "HipR", DayLightPalette.Ink, 21, 5, 22, 6);
+            DjCell(dj, "Hem", DayLightPalette.Ink, 8, 5, 16, 6);
+            DjCell(dj, "LegL", DayLightPalette.Ink, 3, 1, 4, 6);
+            DjCell(dj, "LegInL", DayLightPalette.Ink, 8, 1, 9, 5);
+            DjCell(dj, "PantL", DayLightPalette.Dj, 4, 3, 8, 6);
+            DjCell(dj, "LegInR", DayLightPalette.Ink, 15, 2, 16, 5);
+            DjCell(dj, "LegR", DayLightPalette.Ink, 20, 2, 21, 6);
+            DjCell(dj, "PantR", DayLightPalette.Dj, 16, 4, 20, 6);
+            DjCell(dj, "ShoeL", DayLightPalette.Shoe, 4, 2, 8, 3);
+            DjCell(dj, "SoleL", DayLightPalette.Copper, 4, 1, 8, 2);
+            DjCell(dj, "WeltL", DayLightPalette.Ink, 3, 0, 9, 1);
+            DjCell(dj, "ShoeR", DayLightPalette.Shoe, 16, 3, 20, 4);
+            DjCell(dj, "SoleR", DayLightPalette.Copper, 16, 2, 20, 3);
+            DjCell(dj, "WeltR", DayLightPalette.Ink, 15, 1, 21, 2);
+            return root.rectTransform;
+        }
+
+        private static void DjCell(Transform dj, string name, Color color, int x0, int y0, int x1, int y1)
+        {
+            Fur(dj, name, color, x0 / 24f, y0 / 14f, x1 / 24f, y1 / 14f);
+        }
+
+        private static RectTransform BuildDog(Transform parent)
+        {
+            Image root = ShellUi.Panel(
+                parent,
+                "Dog",
+                new Color(0f, 0f, 0f, 0f),
+                new Vector2(0.40f, DogFoot),
+                new Vector2(0.52f, DogHead));
+            Transform dog = root.transform;
+
+            // 24 by 30 cells, mirrored. Ears grow from the skull.
+            Fur(dog, "s0", DayLightPalette.SamoyedRim, 6f / 24f, 28f / 30f, 8f / 24f, 29f / 30f);
+            Fur(dog, "s1", DayLightPalette.SamoyedRim, 16f / 24f, 28f / 30f, 18f / 24f, 29f / 30f);
+            Fur(dog, "s2", DayLightPalette.SamoyedRim, 5f / 24f, 26f / 30f, 6f / 24f, 28f / 30f);
+            Fur(dog, "s3", DayLightPalette.SamoyedRim, 8f / 24f, 26f / 30f, 9f / 24f, 28f / 30f);
+            Fur(dog, "s4", DayLightPalette.SamoyedRim, 15f / 24f, 26f / 30f, 16f / 24f, 28f / 30f);
+            Fur(dog, "s5", DayLightPalette.SamoyedRim, 18f / 24f, 26f / 30f, 19f / 24f, 28f / 30f);
+            Fur(dog, "s6", DayLightPalette.SamoyedRim, 4f / 24f, 23f / 30f, 5f / 24f, 26f / 30f);
+            Fur(dog, "s7", DayLightPalette.SamoyedRim, 9f / 24f, 22f / 30f, 10f / 24f, 26f / 30f);
+            Fur(dog, "s8", DayLightPalette.SamoyedRim, 14f / 24f, 22f / 30f, 15f / 24f, 26f / 30f);
+            Fur(dog, "s9", DayLightPalette.SamoyedRim, 19f / 24f, 23f / 30f, 20f / 24f, 26f / 30f);
+            Fur(dog, "s10", DayLightPalette.SamoyedRim, 3f / 24f, 22f / 30f, 4f / 24f, 23f / 30f);
+            Fur(dog, "s11", DayLightPalette.SamoyedRim, 11f / 24f, 22f / 30f, 13f / 24f, 23f / 30f);
+            Fur(dog, "s12", DayLightPalette.SamoyedRim, 20f / 24f, 22f / 30f, 21f / 24f, 23f / 30f);
+            Fur(dog, "s13", DayLightPalette.SamoyedRim, 2f / 24f, 15f / 30f, 3f / 24f, 22f / 30f);
+            Fur(dog, "s14", DayLightPalette.SamoyedRim, 10f / 24f, 21f / 30f, 11f / 24f, 22f / 30f);
+            Fur(dog, "s15", DayLightPalette.SamoyedRim, 13f / 24f, 21f / 30f, 14f / 24f, 22f / 30f);
+            Fur(dog, "s16", DayLightPalette.SamoyedRim, 21f / 24f, 15f / 30f, 22f / 24f, 22f / 30f);
+            Fur(dog, "s17", DayLightPalette.SamoyedRim, 3f / 24f, 8f / 30f, 4f / 24f, 15f / 30f);
+            Fur(dog, "s18", DayLightPalette.SamoyedRim, 20f / 24f, 8f / 30f, 21f / 24f, 15f / 30f);
+            Fur(dog, "s19", DayLightPalette.SamoyedRim, 11f / 24f, 8f / 30f, 13f / 24f, 9f / 30f);
+            Fur(dog, "s20", DayLightPalette.SamoyedRim, 4f / 24f, 7f / 30f, 5f / 24f, 8f / 30f);
+            Fur(dog, "s21", DayLightPalette.SamoyedRim, 19f / 24f, 7f / 30f, 20f / 24f, 8f / 30f);
+            Fur(dog, "s22", DayLightPalette.SamoyedRim, 5f / 24f, 5f / 30f, 6f / 24f, 7f / 30f);
+            Fur(dog, "s23", DayLightPalette.SamoyedRim, 18f / 24f, 5f / 30f, 19f / 24f, 7f / 30f);
+            Fur(dog, "s24", DayLightPalette.SamoyedRim, 6f / 24f, 3f / 30f, 7f / 24f, 5f / 30f);
+            Fur(dog, "s25", DayLightPalette.SamoyedRim, 17f / 24f, 3f / 30f, 18f / 24f, 5f / 30f);
+            Fur(dog, "s26", DayLightPalette.SamoyedRim, 11f / 24f, 3f / 30f, 13f / 24f, 4f / 30f);
+            Fur(dog, "s27", DayLightPalette.SamoyedRim, 5f / 24f, 0f / 30f, 6f / 24f, 3f / 30f);
+            Fur(dog, "s28", DayLightPalette.SamoyedRim, 10f / 24f, 0f / 30f, 11f / 24f, 3f / 30f);
+            Fur(dog, "s29", DayLightPalette.SamoyedRim, 13f / 24f, 0f / 30f, 14f / 24f, 3f / 30f);
+            Fur(dog, "s30", DayLightPalette.SamoyedRim, 18f / 24f, 0f / 30f, 19f / 24f, 3f / 30f);
+            Fur(dog, "s31", DayLightPalette.SamoyedRim, 6f / 24f, 0f / 30f, 10f / 24f, 1f / 30f);
+            Fur(dog, "s32", DayLightPalette.SamoyedRim, 14f / 24f, 0f / 30f, 18f / 24f, 1f / 30f);
+            Fur(dog, "s33", DayLightPalette.Samoyed, 6f / 24f, 27f / 30f, 8f / 24f, 28f / 30f);
+            Fur(dog, "s34", DayLightPalette.Samoyed, 16f / 24f, 27f / 30f, 18f / 24f, 28f / 30f);
+            Fur(dog, "s35", DayLightPalette.Samoyed, 8f / 24f, 16f / 30f, 9f / 24f, 26f / 30f);
+            Fur(dog, "s36", DayLightPalette.Samoyed, 15f / 24f, 16f / 30f, 16f / 24f, 26f / 30f);
+            Fur(dog, "s37", DayLightPalette.Samoyed, 5f / 24f, 7f / 30f, 6f / 24f, 25f / 30f);
+            Fur(dog, "s38", DayLightPalette.Samoyed, 18f / 24f, 7f / 30f, 19f / 24f, 25f / 30f);
+            Fur(dog, "s39", DayLightPalette.Samoyed, 6f / 24f, 16f / 30f, 8f / 24f, 24f / 30f);
+            Fur(dog, "s40", DayLightPalette.Samoyed, 16f / 24f, 16f / 30f, 18f / 24f, 24f / 30f);
+            Fur(dog, "s41", DayLightPalette.Samoyed, 4f / 24f, 8f / 30f, 5f / 24f, 23f / 30f);
+            Fur(dog, "s42", DayLightPalette.Samoyed, 19f / 24f, 8f / 30f, 20f / 24f, 23f / 30f);
+            Fur(dog, "s43", DayLightPalette.Samoyed, 3f / 24f, 15f / 30f, 4f / 24f, 22f / 30f);
+            Fur(dog, "s44", DayLightPalette.Samoyed, 9f / 24f, 16f / 30f, 10f / 24f, 22f / 30f);
+            Fur(dog, "s45", DayLightPalette.Samoyed, 11f / 24f, 14f / 30f, 13f / 24f, 22f / 30f);
+            Fur(dog, "s46", DayLightPalette.Samoyed, 14f / 24f, 16f / 30f, 15f / 24f, 22f / 30f);
+            Fur(dog, "s47", DayLightPalette.Samoyed, 20f / 24f, 15f / 30f, 21f / 24f, 22f / 30f);
+            Fur(dog, "s48", DayLightPalette.Samoyed, 10f / 24f, 12f / 30f, 11f / 24f, 21f / 30f);
+            Fur(dog, "s49", DayLightPalette.Samoyed, 13f / 24f, 12f / 30f, 14f / 24f, 21f / 30f);
+            Fur(dog, "s50", DayLightPalette.Samoyed, 6f / 24f, 5f / 30f, 7f / 24f, 16f / 30f);
+            Fur(dog, "s51", DayLightPalette.Samoyed, 17f / 24f, 5f / 30f, 18f / 24f, 16f / 30f);
+            Fur(dog, "s52", DayLightPalette.Samoyed, 7f / 24f, 13f / 30f, 10f / 24f, 15f / 30f);
+            Fur(dog, "s53", DayLightPalette.Samoyed, 14f / 24f, 13f / 30f, 17f / 24f, 15f / 30f);
+            Fur(dog, "s54", DayLightPalette.Samoyed, 7f / 24f, 10f / 30f, 8f / 24f, 13f / 30f);
+            Fur(dog, "s55", DayLightPalette.Samoyed, 11f / 24f, 12f / 30f, 13f / 24f, 13f / 30f);
+            Fur(dog, "s56", DayLightPalette.Samoyed, 16f / 24f, 10f / 30f, 17f / 24f, 13f / 30f);
+            Fur(dog, "s57", DayLightPalette.Samoyed, 8f / 24f, 10f / 30f, 10f / 24f, 12f / 30f);
+            Fur(dog, "s58", DayLightPalette.Samoyed, 14f / 24f, 10f / 30f, 16f / 24f, 12f / 30f);
+            Fur(dog, "s59", DayLightPalette.Samoyed, 10f / 24f, 10f / 30f, 14f / 24f, 11f / 30f);
+            Fur(dog, "s60", DayLightPalette.Samoyed, 7f / 24f, 3f / 30f, 11f / 24f, 9f / 30f);
+            Fur(dog, "s61", DayLightPalette.Samoyed, 13f / 24f, 3f / 30f, 17f / 24f, 9f / 30f);
+            Fur(dog, "s62", DayLightPalette.Samoyed, 11f / 24f, 4f / 30f, 13f / 24f, 5f / 30f);
+            Fur(dog, "s63", DayLightPalette.Samoyed, 6f / 24f, 1f / 30f, 10f / 24f, 3f / 30f);
+            Fur(dog, "s64", DayLightPalette.Samoyed, 14f / 24f, 1f / 30f, 18f / 24f, 3f / 30f);
+            Fur(dog, "s65", DayLightPalette.SamoyedInnerEar, 6f / 24f, 24f / 30f, 8f / 24f, 27f / 30f);
+            Fur(dog, "s66", DayLightPalette.SamoyedInnerEar, 16f / 24f, 24f / 30f, 18f / 24f, 27f / 30f);
+            Fur(dog, "s67", DayLightPalette.SamoyedInnerEar, 5f / 24f, 25f / 30f, 6f / 24f, 26f / 30f);
+            Fur(dog, "s68", DayLightPalette.SamoyedInnerEar, 18f / 24f, 25f / 30f, 19f / 24f, 26f / 30f);
+            Fur(dog, "s69", DayLightPalette.SamoyedNose, 11f / 24f, 13f / 30f, 13f / 24f, 14f / 30f);
+            Fur(dog, "s70", DayLightPalette.Ink, 7f / 24f, 15f / 30f, 9f / 24f, 16f / 30f);
+            Fur(dog, "s71", DayLightPalette.Ink, 15f / 24f, 15f / 30f, 17f / 24f, 16f / 30f);
+            Fur(dog, "s72", DayLightPalette.Ink, 8f / 24f, 12f / 30f, 10f / 24f, 13f / 30f);
+            Fur(dog, "s73", DayLightPalette.Ink, 14f / 24f, 12f / 30f, 16f / 24f, 13f / 30f);
+            Fur(dog, "s74", DayLightPalette.Ink, 10f / 24f, 11f / 30f, 14f / 24f, 12f / 30f);
+            Fur(dog, "s75", DayLightPalette.Paper, 9f / 24f, 15f / 30f, 10f / 24f, 16f / 30f);
+            Fur(dog, "s76", DayLightPalette.Paper, 14f / 24f, 15f / 30f, 15f / 24f, 16f / 30f);
+            Fur(dog, "s77", DayLightPalette.Copper, 7f / 24f, 9f / 30f, 17f / 24f, 10f / 30f);
+            Fur(dog, "s78", DayLightPalette.Paper, 11f / 24f, 5f / 30f, 13f / 24f, 8f / 30f);
+            return root.rectTransform;
+        }
+
+        private static void Fur(Transform dog, string name, Color color, float x0, float y0, float x1, float y1)
+        {
+            Part(dog, name, color, new Vector2(x0, y0), new Vector2(x1, y1), false);
+        }
+
+        private static void Part(Transform parent, string name, Color color, Vector2 min, Vector2 max, bool outline)
+        {
+            if (!outline)
+            {
+                ShellUi.Panel(parent, name, color, min, max);
+                return;
+            }
+
+            Image ink = ShellUi.Panel(parent, name, DayLightPalette.Ink, min, max);
+            Image fill = ShellUi.Panel(ink.transform, "Fill", color, Vector2.zero, Vector2.one);
+            fill.rectTransform.offsetMin = new Vector2(InkPx, InkPx);
+            fill.rectTransform.offsetMax = new Vector2(-InkPx, -InkPx);
+        }
+
+        private static HazardSlot BuildHazard(Transform parent, int index)
+        {
+            Image ink = ShellUi.Panel(
+                parent,
+                "Hazard" + index.ToString(CultureInfo.InvariantCulture),
+                DayLightPalette.Ink,
+                Vector2.zero,
+                Vector2.zero);
+            Image fill = ShellUi.Panel(ink.transform, "Fill", DayLightPalette.HazardDj, Vector2.zero, Vector2.one);
+            fill.rectTransform.offsetMin = new Vector2(InkPx, InkPx);
+            fill.rectTransform.offsetMax = new Vector2(-InkPx, -InkPx);
+            Text mark = ShellUi.Label(
+                fill.transform,
+                "Mark",
+                "",
+                20,
+                TextAnchor.MiddleCenter,
+                DayLightPalette.Paper,
+                Vector2.zero,
+                Vector2.one);
+            mark.horizontalOverflow = HorizontalWrapMode.Overflow;
+            mark.verticalOverflow = VerticalWrapMode.Truncate;
+            ink.gameObject.SetActive(false);
+
+            HazardSlot slot;
+            slot.Root = ink.gameObject;
+            slot.Rect = ink.rectTransform;
+            slot.Fill = fill;
+            slot.Mark = mark;
+            return slot;
+        }
+
+        private struct HazardSlot
+        {
+            public GameObject Root;
+            public RectTransform Rect;
+            public Image Fill;
+            public Text Mark;
+        }
+
+        /// <summary>Unscaled tick, one nudge per press, then the walk sim.</summary>
         private sealed class AlleyTicker : MonoBehaviour
         {
-            private float _left = WalkSeconds;
+            private WalkRun _run;
             private bool _bound;
-            private bool _done;
-            private bool _looseShown;
+            private bool _settled;
+            private bool _left;
+            private bool _closed;
+            private System.Action _done;
             private Text _clock;
             private RectTransform _fill;
-            private Text _pose;
-            private WalkLeadHold _hold;
-            private RectTransform _body;
-            private Vector2 _bodyMin;
-            private Vector2 _bodyMax;
+            private Text _result;
+            private GameObject _resultCard;
+            private RectTransform _dj;
+            private RectTransform _dog;
             private Button _leave;
-            private GameObject _closed;
             private Button _back;
-            private Transform _face;
+            private Button _djLeft;
+            private Button _djRight;
+            private Button _dogLeft;
+            private Button _dogRight;
+            private HazardSlot[] _slots;
+            private readonly WalkHazard[] _hazards = new WalkHazard[HazardSlots];
 
             public void Bind(
+                WalkRun run,
                 Text clock,
                 RectTransform fill,
-                Text pose,
-                WalkLeadHold hold,
-                RectTransform body,
+                Text result,
+                GameObject resultCard,
+                RectTransform dj,
+                RectTransform dog,
                 Button leave,
-                GameObject closed,
                 Button back,
-                Transform face)
+                Button djLeft,
+                Button djRight,
+                Button dogLeft,
+                Button dogRight,
+                HazardSlot[] slots,
+                System.Action done)
             {
+                _run = run;
+                _done = done;
                 _clock = clock;
                 _fill = fill;
-                _pose = pose;
-                _hold = hold;
-                _body = body;
+                _result = result;
+                _resultCard = resultCard;
+                _dj = dj;
+                _dog = dog;
                 _leave = leave;
-                _closed = closed;
                 _back = back;
-                _face = face;
-                if (_body != null)
-                {
-                    _bodyMin = _body.anchorMin;
-                    _bodyMax = _body.anchorMax;
-                }
-
-                _left = WalkSeconds;
+                _djLeft = djLeft;
+                _djRight = djRight;
+                _dogLeft = dogLeft;
+                _dogRight = dogRight;
+                _slots = slots;
                 _bound = true;
+                if (_run != null && !_run.Running)
+                    Finish();
                 Paint();
+            }
+
+            public void NudgeDj(int delta)
+            {
+                if (_settled || _left || _run == null || !_run.Running)
+                    return;
+                _run.NudgeDj(delta);
+            }
+
+            public void NudgeDog(int delta)
+            {
+                if (_settled || _left || _run == null || !_run.Running)
+                    return;
+                _run.NudgeDog(delta);
             }
 
             public void LeaveEarly()
             {
-                if (_done)
+                if (_settled)
                     return;
+                _left = true;
 
                 GameSaveService save = GameSaveService.Ensure();
                 if (save.Document != null)
                     new MetaProfile(save.Document).AbandonWalk();
-                DayHubOverlay.ReturnFromAlley();
+                ExitAlley();
             }
 
             public void Back()
             {
-                if (!_done)
+                if (!_settled)
                     return;
-                DayHubOverlay.ReturnFromAlley();
+                ExitAlley();
+            }
+
+            private void ExitAlley()
+            {
+                if (_closed)
+                    return;
+                _closed = true;
+                if (_done == null)
+                {
+                    DayHubOverlay.ReturnFromAlley();
+                    return;
+                }
+
+                System.Action done = _done;
+                _done = null;
+                gameObject.SetActive(false);
+                Destroy(gameObject);
+                done();
             }
 
             private void Update()
             {
-                if (!_bound || _done)
-                {
-                    if (_bound)
-                        Paint();
+                if (!_bound || _run == null)
                     return;
-                }
 
-                _left -= Time.unscaledDeltaTime;
-                if (_left <= 0f)
+                if (!_settled && !_left && _run.Running)
                 {
-                    _left = 0f;
-                    Finish();
+                    ReadKeys();
+                    _run.Tick(Time.unscaledDeltaTime);
+                    if (!_run.Running)
+                        Finish();
                 }
 
                 Paint();
             }
 
-            private void Finish()
+            private void ReadKeys()
             {
-                if (_done)
+                Keyboard keyboard = Keyboard.current;
+                if (keyboard == null || _run == null)
                     return;
-                _done = true;
-                _left = 0f;
 
-                GameSaveService save = GameSaveService.Ensure();
-                if (save.Document != null
-                    && new MetaProfile(save.Document).TryCompleteWalk(out _))
-                    save.Flush(SaveFlushTrigger.MetaWalletChanged);
-
-                if (_leave != null)
-                    _leave.gameObject.SetActive(false);
-                if (_closed != null)
-                    _closed.SetActive(false);
-                if (_back != null)
-                    _back.gameObject.SetActive(true);
-                ShowLooseChange();
+                if (keyboard.aKey.wasPressedThisFrame || keyboard.leftArrowKey.wasPressedThisFrame)
+                    _run.NudgeDj(-1);
+                if (keyboard.dKey.wasPressedThisFrame || keyboard.rightArrowKey.wasPressedThisFrame)
+                    _run.NudgeDj(1);
+                if (keyboard.jKey.wasPressedThisFrame || keyboard.qKey.wasPressedThisFrame)
+                    _run.NudgeDog(-1);
+                if (keyboard.lKey.wasPressedThisFrame || keyboard.eKey.wasPressedThisFrame)
+                    _run.NudgeDog(1);
             }
 
-            private void ShowLooseChange()
+            private void Finish()
             {
-                if (_looseShown || _face == null)
-                    return;
-                _looseShown = true;
+                if (_run != null && _run.Crashed)
+                    Fail();
+                else if (_run != null && _run.Cleared)
+                    Clear();
+            }
 
-                float x = 0.50f;
-                for (int i = 0; i < 3; i++)
+            private void Fail()
+            {
+                if (_settled)
+                    return;
+                _settled = true;
+
+                GameSaveService save = GameSaveService.Ensure();
+                if (save.Document != null && new MetaProfile(save.Document).TryFailWalk())
+                    save.Flush(SaveFlushTrigger.MetaWalletChanged);
+
+                ShowEnd(Locale.Pick("The leash caught.", "Поводок зацепился."), DayLightPalette.Ink);
+            }
+
+            private void Clear()
+            {
+                if (_settled)
+                    return;
+                _settled = true;
+
+                int coins = 0;
+                GameSaveService save = GameSaveService.Ensure();
+                if (save.Document != null && new MetaProfile(save.Document).TryCompleteWalk(out coins))
+                    save.Flush(SaveFlushTrigger.MetaWalletChanged);
+
+                ShowEnd(
+                    Locale.Pick("change ", "мелочь ") + coins.ToString(CultureInfo.InvariantCulture),
+                    DayLightPalette.Copper);
+            }
+
+            private void ShowEnd(string line, Color color)
+            {
+                if (_leave != null)
+                    _leave.gameObject.SetActive(false);
+                if (_back != null)
+                    _back.gameObject.SetActive(true);
+                if (_djLeft != null)
+                    _djLeft.interactable = false;
+                if (_djRight != null)
+                    _djRight.interactable = false;
+                if (_dogLeft != null)
+                    _dogLeft.interactable = false;
+                if (_dogRight != null)
+                    _dogRight.interactable = false;
+
+                if (_result != null)
                 {
-                    ShellUi.Panel(
-                        _face,
-                        "Coin" + i.ToString(CultureInfo.InvariantCulture),
-                        DayHubPalette.Copper,
-                        new Vector2(x, 0.20f),
-                        new Vector2(x + 0.032f, 0.256f));
-                    x += 0.05f;
+                    _result.color = color;
+                    ShellUi.RequestGlyphs(_result.font, line, _result.fontSize, _result.fontStyle);
+                    _result.text = line;
                 }
 
-                ShellUi.Label(
-                    _face,
-                    "Loose",
-                    "мелочь",
-                    36,
-                    TextAnchor.MiddleLeft,
-                    DayHubPalette.Copper,
-                    new Vector2(0.66f, 0.18f),
-                    new Vector2(0.90f, 0.28f));
+                if (_resultCard != null)
+                    _resultCard.SetActive(true);
             }
 
             private void Paint()
             {
+                if (_run == null)
+                    return;
+
                 if (_clock != null)
                     _clock.text = FormatClock();
 
                 if (_fill != null)
                 {
-                    float remain = _done ? 0f : Mathf.Clamp01(_left / WalkSeconds);
+                    float duration = WalkRun.DurationSeconds;
+                    float portion = 0f;
+                    if (duration > 0f)
+                        portion = _run.Elapsed / duration;
+                    if (portion < 0f)
+                        portion = 0f;
+                    if (portion > 1f)
+                        portion = 1f;
                     _fill.anchorMin = Vector2.zero;
-                    _fill.anchorMax = new Vector2(remain, 1f);
+                    _fill.anchorMax = new Vector2(portion, 1f);
                     _fill.offsetMin = Vector2.zero;
                     _fill.offsetMax = Vector2.zero;
                 }
 
-                bool pulling = !_done && _hold != null && _hold.Held;
-                if (_pose != null)
-                    _pose.text = _done ? "замер" : (pulling ? "тянет" : "стоит");
+                PlaceBody(_dj, _run.DjLane, DjFoot, DjHead);
+                PlaceBody(_dog, _run.DogLane, DogFoot, DogHead);
+                PaintHazards();
+            }
 
-                if (_body == null)
+            private void PlaceBody(RectTransform body, int lane, float y0, float y1)
+            {
+                if (body == null)
                     return;
 
-                float extra = pulling ? 0.12f : 0f;
-                float minX = Mathf.Clamp01(_bodyMin.x - extra);
-                float maxX = Mathf.Clamp01(_bodyMax.x + extra);
-                if (maxX < minX)
-                    maxX = minX;
-                _body.anchorMin = new Vector2(minX, _bodyMin.y);
-                _body.anchorMax = new Vector2(maxX, _bodyMax.y);
-                _body.offsetMin = Vector2.zero;
-                _body.offsetMax = Vector2.zero;
+                float x0;
+                float x1;
+                LaneSpan(lane, out x0, out x1);
+                float inset = (x1 - x0) * 0.18f;
+                body.anchorMin = new Vector2(x0 + inset, y0);
+                body.anchorMax = new Vector2(x1 - inset, y1);
+                body.offsetMin = Vector2.zero;
+                body.offsetMax = Vector2.zero;
+            }
+
+            private void PaintHazards()
+            {
+                if (_slots == null || _run == null)
+                    return;
+
+                int count = _run.CopyHazards(_hazards);
+                if (count < 0)
+                    count = 0;
+                if (count > _hazards.Length)
+                    count = _hazards.Length;
+
+                for (int i = 0; i < count; i++)
+                    PaintHazard(i, _hazards[i]);
+                for (int i = count; i < _slots.Length; i++)
+                    HideHazard(i);
+            }
+
+            private void PaintHazard(int index, WalkHazard hazard)
+            {
+                if (_slots == null || index < 0 || index >= _slots.Length)
+                    return;
+
+                HazardSlot slot = _slots[index];
+                if (slot.Root == null || slot.Rect == null)
+                    return;
+
+                float distance = hazard.Distance;
+                if (distance < 0f)
+                    distance = 0f;
+                if (distance > 1f)
+                    distance = 1f;
+
+                float x0;
+                float x1;
+                LaneSpan(hazard.Lane, out x0, out x1);
+                float pad = (x1 - x0) * 0.10f;
+                float y = Mathf.Lerp(HazardNear, HazardFar, distance);
+                slot.Rect.anchorMin = new Vector2(x0 + pad, y - HazardHalf);
+                slot.Rect.anchorMax = new Vector2(x1 - pad, y + HazardHalf);
+                slot.Rect.offsetMin = Vector2.zero;
+                slot.Rect.offsetMax = Vector2.zero;
+
+                bool dj = hazard.Actor == WalkActor.Dj;
+                if (slot.Fill != null)
+                    slot.Fill.color = dj ? DayLightPalette.HazardDj : DayLightPalette.HazardDog;
+                FitMark(slot.Mark, dj ? Locale.Pick("DJ", "ДИ") : Locale.Pick("DOG", "ПЁС"));
+                if (!slot.Root.activeSelf)
+                    slot.Root.SetActive(true);
+            }
+
+            private static void FitMark(Text mark, string word)
+            {
+                if (mark == null)
+                    return;
+
+                bool fits = true;
+                float width = mark.rectTransform.rect.width;
+                float height = mark.rectTransform.rect.height;
+                if (width > 1f && height > 1f)
+                {
+                    float need = ShellUi.MeasureWidth(mark.font, mark.fontSize, mark.fontStyle, word);
+                    if (need > width - 4f || height + 0.5f < mark.fontSize)
+                        fits = false;
+                }
+
+                mark.text = fits ? word : "";
+            }
+
+            private void HideHazard(int index)
+            {
+                if (_slots == null || index < 0 || index >= _slots.Length)
+                    return;
+                GameObject root = _slots[index].Root;
+                if (root != null && root.activeSelf)
+                    root.SetActive(false);
             }
 
             private string FormatClock()
             {
-                int seconds = _done ? 0 : Mathf.CeilToInt(_left);
+                float duration = WalkRun.DurationSeconds;
+                float remain = duration - (_run != null ? _run.Elapsed : 0f);
+                if (remain < 0f)
+                    remain = 0f;
+
+                int seconds = Mathf.CeilToInt(remain);
+                int cap = Mathf.CeilToInt(duration);
+                if (cap < 1)
+                    cap = 30;
                 if (seconds < 0)
                     seconds = 0;
-                if (seconds > 30)
-                    seconds = 30;
+                if (seconds > cap)
+                    seconds = cap;
+
                 int mins = seconds / 60;
                 int secs = seconds % 60;
                 return mins.ToString(CultureInfo.InvariantCulture)
                     + ":"
                     + secs.ToString("00", CultureInfo.InvariantCulture);
-            }
-        }
-
-        /// <summary>Hold «Вести». Finger down pulls the dog; finger up lets it stand.</summary>
-        private sealed class WalkLeadHold : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
-        {
-            private int _pressed;
-
-            public bool Held
-            {
-                get { return _pressed > 0; }
-            }
-
-            public void OnPointerDown(PointerEventData eventData)
-            {
-                _pressed++;
-            }
-
-            public void OnPointerUp(PointerEventData eventData)
-            {
-                if (_pressed > 0)
-                    _pressed--;
-            }
-
-            private void OnDisable()
-            {
-                _pressed = 0;
             }
         }
     }

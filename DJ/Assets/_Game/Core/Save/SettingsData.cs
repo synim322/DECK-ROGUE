@@ -27,6 +27,32 @@ namespace DeckRogue.Core.Save
         /// </summary>
         public bool BoothCoachCompleted { get; set; }
 
+        /// <summary>Filter-deck lesson finished. Starter nights do not set this.</summary>
+        public bool FilterCoachCompleted { get; set; }
+
+        /// <summary>Stems-deck lesson finished. Starter nights do not set this.</summary>
+        public bool StemsCoachCompleted { get; set; }
+
+        /// <summary>Loop-deck lesson finished. Other decks do not set this.</summary>
+        public bool LoopCoachCompleted { get; set; }
+
+        /// <summary>Cue-deck lesson finished. Other decks do not set this.</summary>
+        public bool CueCoachCompleted { get; set; }
+
+        /// <summary>Hard-cut deck lesson finished. Other decks do not set this.</summary>
+        public bool HardCutCoachCompleted { get; set; }
+
+        /// <summary>
+        /// Day-street spotlight lesson finished. A missing field stays false, so an older save sees it once.
+        /// </summary>
+        public bool HubCoachCompleted { get; set; }
+
+        /// <summary>
+        /// Campaign menu intro already shown. Missing on an old save stays false until
+        /// <see cref="SaveGameDocument.Migrate"/>.
+        /// </summary>
+        public bool CampaignIntroSeen { get; set; }
+
         /// <summary>Start and stay in fullscreen unless the player opts out.</summary>
         public bool Fullscreen { get; set; }
 
@@ -47,6 +73,13 @@ namespace DeckRogue.Core.Save
                 ReducedFlashing = false,
                 TutorialCompleted = false,
                 BoothCoachCompleted = false,
+                FilterCoachCompleted = false,
+                StemsCoachCompleted = false,
+                LoopCoachCompleted = false,
+                CueCoachCompleted = false,
+                HardCutCoachCompleted = false,
+                HubCoachCompleted = false,
+                CampaignIntroSeen = false,
                 Fullscreen = true,
                 ScreenWidth = NativeResolutionSentinel,
                 ScreenHeight = NativeResolutionSentinel
@@ -90,6 +123,13 @@ namespace DeckRogue.Core.Save
                 ReducedFlashing = ReducedFlashing,
                 TutorialCompleted = TutorialCompleted,
                 BoothCoachCompleted = BoothCoachCompleted,
+                FilterCoachCompleted = FilterCoachCompleted,
+                StemsCoachCompleted = StemsCoachCompleted,
+                LoopCoachCompleted = LoopCoachCompleted,
+                CueCoachCompleted = CueCoachCompleted,
+                HardCutCoachCompleted = HardCutCoachCompleted,
+                HubCoachCompleted = HubCoachCompleted,
+                CampaignIntroSeen = CampaignIntroSeen,
                 Fullscreen = Fullscreen,
                 ScreenWidth = ScreenWidth,
                 ScreenHeight = ScreenHeight

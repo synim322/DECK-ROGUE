@@ -22,6 +22,7 @@ namespace GenerateTestLoops.Tracks
                     if (beat)
                     {
                         LoopKit.Kick(low, at, 56d, 1d);
+                        IceTick(perc, at);
                         if (LoopKit.Diatonic(chord.Root + 12)
                             && LoopKit.Diatonic(chord.Third + 12)
                             && LoopKit.Diatonic(chord.Fifth + 12))
@@ -39,6 +40,25 @@ namespace GenerateTestLoops.Tracks
 
                 LoopKit.Clap(perc, LoopKit.At(bar, 4, false), 0.8d, 8500);
                 LoopKit.Clap(perc, LoopKit.At(bar, 12, false), 0.8d, 8500);
+            }
+        }
+
+        private static void IceTick(double[] buffer, int start)
+        {
+            const double duration = 0.018d;
+            const double velocity = 0.35d;
+            const double freq = 2000d;
+            if (!LoopKit.Fits(start, duration))
+                return;
+
+            int count = (int)(duration * LoopKit.SampleRate);
+            for (int n = 0; n < count; n++)
+            {
+                int i = start + n;
+                double t = n / (double)LoopKit.SampleRate;
+                double tick = Math.Sin(2d * Math.PI * freq * t);
+                double env = Math.Exp(-t * 360d);
+                buffer[i] += tick * env * velocity;
             }
         }
 

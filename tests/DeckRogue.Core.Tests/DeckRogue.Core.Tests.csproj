@@ -16,5 +16,6 @@
     <Compile Include="..\..\DJ\Assets\_Game\Core\**\*.cs" />
     <Compile Include="..\..\DJ\Assets\_Game\Tests\EditMode\**\*.cs" />
     <Compile Remove="..\..\DJ\Assets\_Game\Tests\EditMode\PixelClubStageTests.cs" />
+    <Compile Remove="..\..\DJ\Assets\_Game\Tests\EditMode\NativeUnityAudioBackendTests.cs" />
   </ItemGroup>
 </Project>

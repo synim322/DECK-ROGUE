@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using DeckRogue.Core;
 using DeckRogue.Core.Run;
 
 namespace DeckRogue.Core.Save
@@ -140,7 +141,7 @@ namespace DeckRogue.Core.Save
             string[] route = Act1Route.Build(Seed);
             string clubId = ClubIndex < route.Length ? route[ClubIndex] : "";
             int level = ClubIndex + 1;
-            return "club "
+            return Locale.Pick("club ", "клуб ")
                 + level.ToString(CultureInfo.InvariantCulture)
                 + "/"
                 + Act1Route.ClubCount.ToString(CultureInfo.InvariantCulture)

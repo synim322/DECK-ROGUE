@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using DeckRogue.Core.Audio;
 using DeckRogue.Core.Run;
+using DeckRogue.Core.Save;
 using DeckRogue.Core.Scoring;
 using NUnit.Framework;
 
@@ -183,7 +184,8 @@ namespace DeckRogue.Core.Tests
             Act1Readout readout = director.Readout;
             Assert.AreEqual(SetOutcome.Lose, readout.Outcome);
             Assert.AreEqual(RunPhase.FinalResult, readout.Phase);
-            Assert.AreEqual(Act1RunDirector.ReasonTimeout, readout.ReasonId);
+            Assert.AreEqual(Act1RunDirector.ReasonMixBroken, readout.ReasonId);
+            Assert.Greater(readout.RemainingSeconds, 0d);
             Assert.Less(readout.Hype, 50d);
 
             director.Continue();
@@ -192,7 +194,7 @@ namespace DeckRogue.Core.Tests
         }
 
         [Test]
-        public void Warehouse_StaleWithoutPrep_FailsSpecial()
+        public void Warehouse_HypeTarget_WinsWithoutPrep()
         {
             int seed = SeedWithFirst(Act1ClubIds.WarehousePulse);
             Act1RunDirector director = new Act1RunDirector(seed);
@@ -200,9 +202,9 @@ namespace DeckRogue.Core.Tests
 
             PlayStaleDrops(director, 128d);
             Assert.GreaterOrEqual(director.Readout.Hype, 54d);
-            Assert.AreEqual(SetOutcome.Lose, director.Readout.Outcome);
-            Assert.AreEqual(RunPhase.FinalResult, director.Readout.Phase);
-            Assert.AreEqual(Act1RunDirector.ReasonWarehouseRule, director.Readout.ReasonId);
+            Assert.AreEqual(SetOutcome.Win, director.Readout.Outcome);
+            Assert.AreEqual(RunPhase.Result, director.Readout.Phase);
+            Assert.AreEqual(Act1RunDirector.ReasonTargetMet, director.Readout.ReasonId);
         }
 
         [Test]
@@ -239,8 +241,13 @@ namespace DeckRogue.Core.Tests
             int seed = SeedWithFirst(Act1ClubIds.BassFactory);
             Act1RunDirector director = new Act1RunDirector(seed);
             PlaySameGroove(director, 128d);
+            Assert.AreEqual(SetOutcome.Lose, director.Readout.Outcome);
+            Assert.AreEqual(RunPhase.FinalResult, director.Readout.Phase);
+            Assert.AreEqual(Act1RunDirector.ReasonMixBroken, director.Readout.ReasonId);
+            Assert.Greater(director.Readout.RemainingSeconds, 0d);
+            Assert.Less(director.Readout.Hype, director.Readout.TargetHype);
 
-            // Same groove stays under target → timeout beats special; force special path with drops only.
+            // A flat FullA dies in Start. A rise leaves Start, then Hype can win with no clean.
             director.Reset(seed);
             EnsurePerforming(director);
             Tick(director, FullA(0d));
@@ -251,13 +258,16 @@ namespace DeckRogue.Core.Tests
                 Tick(director, FullA(time));
             Tick(director, FullA(128d));
 
-            if (director.Readout.Hype + 1e-9d >= 56d)
+            // 56 is above the Bass Factory target, so a full Hype number wins with no clean.
+            if (director.Readout.Hype + 1e-9d >= director.Readout.TargetHype)
             {
-                Assert.AreEqual(SetOutcome.Lose, director.Readout.Outcome);
-                Assert.AreEqual(Act1RunDirector.ReasonBassRule, director.Readout.ReasonId);
+                Assert.AreEqual(SetOutcome.Win, director.Readout.Outcome);
+                Assert.AreEqual(RunPhase.Result, director.Readout.Phase);
+                Assert.AreEqual(Act1RunDirector.ReasonTargetMet, director.Readout.ReasonId);
             }
             else
             {
+                Assert.AreEqual(SetOutcome.Lose, director.Readout.Outcome);
                 Assert.AreEqual(Act1RunDirector.ReasonTimeout, director.Readout.ReasonId);
             }
         }
@@ -290,11 +300,14 @@ namespace DeckRogue.Core.Tests
             Assert.IsFalse(director.AdvanceFromReward());
 
             director.Continue();
+            Assert.AreEqual(RunPhase.Reward, director.Readout.Phase);
+            Assert.IsFalse(string.IsNullOrEmpty(director.Readout.OfferedTrack0));
+            Assert.IsTrue(director.Crate.Contains(TrackRewardRoll.BossCarrierId));
+            Assert.IsTrue(director.AdvanceFromReward());
             Assert.AreEqual(RunPhase.PreClub, director.Readout.Phase);
             Assert.AreEqual(4, director.Readout.ClubIndex);
             Assert.AreEqual(director.Route[4], director.Readout.ClubId);
             Assert.IsFalse(director.Readout.IsBoss);
-            Assert.AreEqual("", director.Readout.OfferedTrack0);
         }
 
         [Test]
@@ -361,18 +374,23 @@ namespace DeckRogue.Core.Tests
             Act1RunDirector director = new Act1RunDirector(seed);
             ClearOrdinary(director);
             EnsurePerforming(director);
-            director.NotifyCueReadyHonor();
 
-            // Stay quiet through mid-timer (72s) so lock fails; later recover is irrelevant.
+            // One bass rise leaves Start inside the first phrase, then the clock runs out under the lock.
             Tick(director, FullA(0d));
+            Tick(director, QuietBass(1d));
+            Tick(director, QuietBass(3d));
+            Tick(director, FullA(4d));
             for (double time = 16d; time <= 144d; time += 16d)
                 Tick(director, FullA(time));
 
             Assert.AreEqual(SetOutcome.Lose, director.Readout.Outcome);
             Assert.AreEqual(RunPhase.FinalResult, director.Readout.Phase);
+            Assert.AreNotEqual(Act1RunDirector.ReasonMixBroken, director.Readout.ReasonId);
             Assert.IsTrue(
                 director.Readout.ReasonId == Act1RunDirector.ReasonSignalLock
+                || director.Readout.ReasonId == Act1RunDirector.ReasonSignalSurge
                 || director.Readout.ReasonId == Act1RunDirector.ReasonTimeout);
+            Assert.AreEqual(0d, director.Readout.RemainingSeconds, 1e-4d);
         }
 
         [Test]
@@ -505,19 +523,19 @@ namespace DeckRogue.Core.Tests
         }
 
         [Test]
-        public void SecondClub_AboveTarget_NeedsTwoCleansOrWarehouseDialect()
+        public void SecondClub_HypeTarget_CountsAsWin()
         {
             int neonSeed = SeedWithClubAt(1, Act1ClubIds.NeonBasement);
-            Act1RunDirector unanswered = ReachClub(neonSeed, 1);
-            Assert.AreEqual(Act1ClubIds.NeonBasement, unanswered.Readout.ClubId);
-            Assert.AreEqual(Act1ClubDefinition.NeonBasement.TargetHype, unanswered.Readout.TargetHype, 1e-9d);
-            PumpHonors(unanswered, 16);
-            PlaySameGroove(unanswered, 128d);
-            Act1Readout silent = unanswered.Readout;
-            Assert.GreaterOrEqual(silent.Hype, Act1ClubDefinition.NeonBasement.TargetHype);
-            Assert.AreEqual(SetOutcome.Lose, silent.Outcome, silent.ReasonId + " hype=" + silent.Hype);
-            Assert.AreEqual(RunPhase.FinalResult, silent.Phase);
-            Assert.AreEqual(Act1RunDirector.ReasonRoomUnanswered, silent.ReasonId);
+            Act1RunDirector neon = ReachClub(neonSeed, 1);
+            Assert.AreEqual(Act1ClubIds.NeonBasement, neon.Readout.ClubId);
+            Assert.AreEqual(Act1ClubDefinition.NeonBasement.TargetHype, neon.Readout.TargetHype, 1e-9d);
+            PumpHonors(neon, 16);
+            PlayRiseThenHold(neon, 128d);
+            Act1Readout neonNight = neon.Readout;
+            Assert.GreaterOrEqual(neonNight.Hype, Act1ClubDefinition.NeonBasement.TargetHype);
+            Assert.AreEqual(SetOutcome.Win, neonNight.Outcome, neonNight.ReasonId + " hype=" + neonNight.Hype);
+            Assert.AreEqual(RunPhase.Result, neonNight.Phase);
+            Assert.AreEqual(Act1RunDirector.ReasonTargetMet, neonNight.ReasonId);
 
             int warehouseSeed = SeedWithClubAt(1, Act1ClubIds.WarehousePulse);
             Act1RunDirector warehouse = ReachClub(warehouseSeed, 1);
@@ -537,11 +555,11 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(Act1ClubDefinition.BassFactory.TargetHype, bass.Readout.TargetHype, 1e-9d);
             PumpHonors(bass, 16);
             PlayOneCleanOnto(bass, "track_mutabor_pulse", 128d);
-            Act1Readout missed = bass.Readout;
-            Assert.GreaterOrEqual(missed.Hype, Act1ClubDefinition.BassFactory.TargetHype);
-            Assert.AreEqual(SetOutcome.Lose, missed.Outcome, missed.ReasonId + " hype=" + missed.Hype);
-            Assert.AreEqual(RunPhase.FinalResult, missed.Phase);
-            Assert.AreEqual(Act1RunDirector.ReasonRoomUnanswered, missed.ReasonId);
+            Act1Readout bassNight = bass.Readout;
+            Assert.GreaterOrEqual(bassNight.Hype, Act1ClubDefinition.BassFactory.TargetHype);
+            Assert.AreEqual(SetOutcome.Win, bassNight.Outcome, bassNight.ReasonId + " hype=" + bassNight.Hype);
+            Assert.AreEqual(RunPhase.Result, bassNight.Phase);
+            Assert.AreEqual(Act1RunDirector.ReasonTargetMet, bassNight.ReasonId);
         }
 
         [Test]
@@ -586,9 +604,11 @@ namespace DeckRogue.Core.Tests
             Assert.IsTrue(director.Crate.Contains(TrackRewardRoll.BossCarrierId));
             Assert.AreEqual("", director.Readout.OfferedTrack0);
             director.Continue();
+            Assert.AreEqual(RunPhase.Reward, director.Readout.Phase);
+            Assert.IsFalse(string.IsNullOrEmpty(director.Readout.OfferedTrack0));
+            Assert.IsTrue(director.AdvanceFromReward());
             Assert.AreEqual(4, director.Readout.ClubIndex);
             Assert.AreEqual(RunPhase.PreClub, director.Readout.Phase);
-            Assert.AreEqual("", director.Readout.OfferedTrack0);
 
             while (director.Readout.ClubIndex < 11)
             {
@@ -606,9 +626,11 @@ namespace DeckRogue.Core.Tests
                     Assert.IsTrue(director.Crate.Contains(TrackAura.StaticCrownId));
                     Assert.IsTrue(director.Meta.Contains(TrackAura.StaticCrownId));
                     director.Continue();
+                    Assert.AreEqual(RunPhase.Reward, director.Readout.Phase);
+                    Assert.IsFalse(string.IsNullOrEmpty(director.Readout.OfferedTrack0));
+                    Assert.IsTrue(director.AdvanceFromReward());
                     Assert.AreEqual(index + 1, director.Readout.ClubIndex);
                     Assert.AreEqual(RunPhase.PreClub, director.Readout.Phase);
-                    Assert.AreEqual("", director.Readout.OfferedTrack0);
                 }
                 else
                 {
@@ -651,6 +673,78 @@ namespace DeckRogue.Core.Tests
             director.Continue();
             Assert.AreEqual(RunPhase.FinalResult, director.Readout.Phase);
             Assert.IsFalse(director.AdvanceFromReward());
+        }
+
+        [TestCase(7, true, TestName = "Campaign_ResumeReward_CollectEveryPick_AndWinFestival")]
+        [TestCase(19, false, TestName = "Campaign_ResumeReward_LoseFestival_AndRestartWithEarnedTrophies")]
+        public void Campaign_ResumeLateReward_ThenFinish(int seed, bool winFestival)
+        {
+            var director = new Act1RunDirector(seed);
+            var save = SaveGameDocument.CreateDefault();
+            string[] route = (string[])director.Route.Clone();
+            var expectedCrate = new List<string>(RunCrate.MvpIds());
+            for (int index = 0; index < 11; index++)
+            {
+                Assert.AreEqual(index, director.Readout.ClubIndex);
+                Assert.AreEqual(route[index], director.Readout.ClubId);
+                WinCurrent(director);
+                Assert.AreEqual(SetOutcome.Win, director.Readout.Outcome, route[index] + " " + director.Readout.ReasonId);
+                Act1SaveSync.Apply(save, director);
+                director.Continue();
+                if (index == 3 || index == 7)
+                {
+                    expectedCrate.Add(index == 3 ? TrackRewardRoll.BossCarrierId : TrackAura.StaticCrownId);
+                    Assert.AreEqual(RunPhase.Reward, director.Readout.Phase);
+                    Assert.IsTrue(director.AdvanceFromReward(), route[index]);
+                    continue;
+                }
+
+                Assert.AreEqual(RunPhase.Reward, director.Readout.Phase);
+                Act1Readout reward = director.Readout;
+                string pick = reward.OfferedTrack0;
+                Assert.IsTrue(director.ChooseTrack(pick), route[index]);
+                expectedCrate.Add(pick);
+                if (index == 8)
+                {
+                    double reputation = director.Reputation;
+                    save.SetCheckpoint(director.CaptureCheckpoint());
+                    director = new Act1RunDirector(seed + 1);
+                    director.HydrateFrom(save);
+                    Assert.IsTrue(director.TryRestore(save.Checkpoint));
+                    Assert.AreEqual(index, director.Readout.ClubIndex);
+                    Assert.AreEqual(RunPhase.Reward, director.Readout.Phase);
+                    Assert.AreEqual(pick, director.Readout.ChosenTrackId);
+                    Assert.AreEqual(reputation, director.Reputation);
+                    CollectionAssert.AreEqual(route, director.Route);
+                    CollectionAssert.AreEquivalent(expectedCrate, director.Crate.ToArray());
+                }
+                Assert.IsTrue(director.AdvanceFromReward(), route[index]);
+            }
+
+            Assert.AreEqual(CampaignClubIds.FinalFestival, director.Readout.ClubId);
+            if (winFestival)
+                WinCurrent(director);
+            else
+                PlaySameGroove(director, director.CurrentClub.DurationBars * 2d);
+
+            Assert.AreEqual(RunPhase.FinalResult, director.Readout.Phase);
+            Assert.AreEqual(winFestival ? SetOutcome.Win : SetOutcome.Lose, director.Readout.Outcome);
+            Assert.AreEqual(winFestival ? Act1RunDirector.ReasonCampaignClear : Act1RunDirector.ReasonMixBroken,
+                director.Readout.ReasonId);
+            if (winFestival)
+                expectedCrate.Add(TrackAura.FestivalAnthemId);
+            CollectionAssert.AreEquivalent(expectedCrate, director.Crate.ToArray());
+            Assert.IsFalse(director.CaptureCheckpoint().CanResume);
+
+            Act1SaveSync.Apply(save, director);
+            var nextNight = new Act1RunDirector(seed + 1);
+            nextNight.HydrateFrom(save);
+            Assert.AreEqual(0, nextNight.Readout.ClubIndex);
+            Assert.AreEqual(RunPhase.PreClub, nextNight.Readout.Phase);
+            CollectionAssert.AreEquivalent(RunCrate.MvpIds(), nextNight.Crate.ToArray());
+            Assert.IsTrue(nextNight.Meta.Contains(TrackRewardRoll.BossCarrierId));
+            Assert.IsTrue(nextNight.Meta.Contains(TrackAura.StaticCrownId));
+            Assert.AreEqual(winFestival, nextNight.Meta.Contains(TrackAura.FestivalAnthemId));
         }
 
         private static void WinOrdinary(Act1RunDirector director)
@@ -828,12 +922,23 @@ namespace DeckRogue.Core.Tests
                 Tick(director, Lead(time, false, outgoing, incomingTrack));
         }
 
-        private static void PlaySameGroove(Act1RunDirector director, double endTime)
+        private static void PlayRiseThenHold(Act1RunDirector director, double endTime)
         {
             EnsurePerforming(director);
             Tick(director, FullA(0d));
+            Tick(director, QuietBass(1d));
+            Tick(director, QuietBass(3d));
+            Tick(director, FullA(4d));
             for (double time = 16d; time <= endTime; time += 16d)
                 Tick(director, FullA(time));
+        }
+
+        private static void PlaySameGroove(Act1RunDirector director, double endTime)
+        {
+            EnsurePerforming(director);
+            Tick(director, Silent(0d));
+            for (double time = 16d; time <= endTime; time += 16d)
+                Tick(director, Silent(time));
         }
 
         private static void EnsurePerforming(Act1RunDirector director)
@@ -850,6 +955,11 @@ namespace DeckRogue.Core.Tests
         private static MixSnapshot FullA(double time)
         {
             return At(time, false, true, false, 1d, 0d, 1d, 0d);
+        }
+
+        private static MixSnapshot Silent(double time)
+        {
+            return At(time, false, false, false, 0d, 0d, 0d, 0d);
         }
 
         private static MixSnapshot FullB(double time)

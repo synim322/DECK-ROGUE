@@ -1,3 +1,5 @@
+using DeckRogue.Core;
+
 namespace DeckRogue.Core.Audio
 {
     public enum TrackMood
@@ -73,29 +75,53 @@ namespace DeckRogue.Core.Audio
         {
             TrackMood mood = MoodOf(trackId);
             if (mood == TrackMood.AmberBloom)
-                return "Buff: cleans and drops pay +3 hype. Debuff: a bass clash hurts 3 more.";
+                return Locale.Pick(
+                    "One chair in the center while this record is louder.",
+                    "Один стул в центре, пока эта пластинка громче.");
             if (mood == TrackMood.VoidStatic)
-                return "Buff: misses, late loads and dead air are forgiven. Debuff: cleans and drops pay 3 less.";
+                return Locale.Pick(
+                    "A column of smoke from floor to ceiling while this record is louder.",
+                    "Столб дыма от пола до потолка, пока эта пластинка громче.");
             if (mood == TrackMood.GlassRain)
-                return "Buff: filter, stem and loop snaps pay +3. Debuff: fuss and hot-swap fumbles hurt 3 more.";
+                return Locale.Pick(
+                    "A wet sheet on the cables. A stream runs on the hit while this record is louder.",
+                    "Мокрый лист на тросах. Струя сбегает в удар, пока эта пластинка громче.");
             if (mood == TrackMood.RedlineSiren)
-                return "Buff: drops pay +5 hype. Debuff: a stale groove and phrase decay hurt 3 more.";
+                return Locale.Pick(
+                    "A giraffe in a rented suit walks the aisle while this record is louder.",
+                    "Жираф в прокатном костюме идёт по проходу, пока эта пластинка громче.");
             if (mood == TrackMood.VelvetHush)
-                return "Buff: a stale phrase and decay are forgiven. Debuff: drops pay 3 less.";
+                return Locale.Pick(
+                    "A welding mask with no flash while this record is louder.",
+                    "Сварочная маска без вспышки, пока эта пластинка громче.");
             if (mood == TrackMood.Hardline)
-                return "Buff: drops pay +4 and stem punches +3. Debuff: a bass clash hurts 4 more.";
+                return Locale.Pick(
+                    "A courier with ice. The click marks the beat while this record is louder.",
+                    "Курьер со льдом. Щелчок метит долю, пока эта пластинка громче.");
             if (mood == TrackMood.SaltChrome)
-                return "Buff: cleans and bass handoffs pay +3. Debuff: a missed phrase hurts 3 more.";
+                return Locale.Pick(
+                    "An empty coat at the cloakroom while this record is louder.",
+                    "Пустое пальто у гардероба, пока эта пластинка громче.");
             if (mood == TrackMood.PrismChoir)
-                return "Buff: filter phrases pay +4 and loop snaps +3. Debuff: fuss hurts 4 more.";
+                return Locale.Pick(
+                    "Buff: filter phrases pay +4 and loop snaps +3. Debuff: fuss hurts 4 more.",
+                    "Плюс: фразы фильтра дают +4, петля +3. Минус: суета бьёт ещё на 4.");
             if (mood == TrackMood.Ledger)
-                return "Buff: a prepped clean pays +4. Debuff: a hot-swap fumble hurts 4 more.";
+                return Locale.Pick(
+                    "Buff: a prepped clean pays +4. Debuff: a hot-swap fumble hurts 4 more.",
+                    "Плюс: чистый с подготовкой даёт +4. Минус: срыв смены бьёт ещё на 4.");
             if (mood == TrackMood.Skywire)
-                return "Buff: line lifts pay +4 and phrase starts +2. Debuff: phrase decay hurts 3 more.";
+                return Locale.Pick(
+                    "Buff: line lifts pay +4 and phrase starts +2. Debuff: phrase decay hurts 3 more.",
+                    "Плюс: подъём линии даёт +4, старт фразы +2. Минус: спад фразы бьёт ещё на 3.");
             if (mood == TrackMood.StaticCrown)
-                return "Buff: an honored cue pays +4. Debuff: a stale groove hurts 4 more, dead air 3 more.";
+                return Locale.Pick(
+                    "Buff: an honored cue pays +4. Debuff: a stale groove hurts 4 more, dead air 3 more.",
+                    "Плюс: взятый кью даёт +4. Минус: застой бьёт ещё на 4, тишина ещё на 3.");
             if (mood == TrackMood.FestivalAnthem)
-                return "Buff: drops pay +4 and cleans +2. Debuff: a bass clash hurts 5 more.";
+                return Locale.Pick(
+                    "Buff: drops pay +4 and cleans +2. Debuff: a bass clash hurts 5 more.",
+                    "Плюс: дропы дают +4, чистые +2. Минус: конфликт баса бьёт ещё на 5.");
             return "";
         }
 
@@ -103,19 +129,19 @@ namespace DeckRogue.Core.Audio
         {
             TrackMood mood = MoodOf(trackId);
             if (mood == TrackMood.AmberBloom)
-                return "BLOOM +clean −bass";
+                return "BLOOM chair";
             if (mood == TrackMood.VoidStatic)
-                return "STATIC forgive −drop";
+                return "STATIC smoke";
             if (mood == TrackMood.GlassRain)
-                return "RAIN +snap −fuss";
+                return "RAIN sheet";
             if (mood == TrackMood.RedlineSiren)
-                return "SIREN +drop −stale";
+                return "SIREN giraffe";
             if (mood == TrackMood.VelvetHush)
-                return "HUSH forgive −drop";
+                return "HUSH mask";
             if (mood == TrackMood.Hardline)
-                return "HARD +drop −bass";
+                return "HARD ice";
             if (mood == TrackMood.SaltChrome)
-                return "SALT +clean −miss";
+                return "SALT coat";
             if (mood == TrackMood.PrismChoir)
                 return "PRISM +filter −fuss";
             if (mood == TrackMood.Ledger)
