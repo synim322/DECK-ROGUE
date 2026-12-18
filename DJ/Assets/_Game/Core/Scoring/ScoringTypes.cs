@@ -510,7 +510,7 @@ namespace DeckRogue.Core.Scoring
             double hype,
             int combo,
             double reputation,
-            bool hardCut)
+            bool hardCut, FloorResponse.Voice response = FloorResponse.Voice.Neutral)
         {
             Id = id;
             Kind = kind;
@@ -520,6 +520,7 @@ namespace DeckRogue.Core.Scoring
             Combo = combo;
             Reputation = reputation;
             HardCut = hardCut;
+            Response = response;
         }
 
         public string Id { get; }
@@ -530,5 +531,8 @@ namespace DeckRogue.Core.Scoring
         public int Combo { get; }
         public double Reputation { get; }
         public bool HardCut { get; }
+        public FloorResponse.Voice Response { get; }
+        public ScoreChange WithResponse(FloorResponse.Voice response) =>
+            new ScoreChange(Id, Kind, HypeDelta, ReputationDelta, Hype, Combo, Reputation, HardCut, response);
     }
 }

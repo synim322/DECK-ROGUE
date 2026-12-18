@@ -21,7 +21,7 @@ namespace DeckRogue.Core.Run
         NeedDrop = 5,
         /// <summary>Chrome Pier: zero bass clashes and at least one clean.</summary>
         SaltLimit = 6,
-        /// <summary>Static Throne: mid-timer lock + drop + honored cue.</summary>
+        /// <summary>Static Throne: midpoint, two clean transitions and at most one bass conflict.</summary>
         ThroneLock = 7,
         /// <summary>Glass Cathedral: two dialect cleans. HeardEnough still applies.</summary>
         EchoTwice = 8,
@@ -29,7 +29,7 @@ namespace DeckRogue.Core.Run
         PaidDrop = 9,
         /// <summary>Roof Relay: an honored cue and no stale groove.</summary>
         ClearLine = 10,
-        /// <summary>Final Festival: mid-timer lock + drop + one dialect clean.</summary>
+        /// <summary>Final Festival: midpoint, a second-half drop and a clean into the room’s taste.</summary>
         Finale = 11
     }
 
@@ -76,6 +76,15 @@ namespace DeckRogue.Core.Run
         public double TargetHype { get; }
         public int DurationBars { get; }
         public Act1PassRule PassRule { get; }
+
+        // Stops, not shuffled venue IDs, set the difficulty. Authored targets are
+        // still used for standalone venues; each campaign room gets a strictly higher ask.
+        private static readonly double[] RouteTargets = { 50d, 53d, 56d, 65d, 66d, 67d, 68d, 70d, 71d, 72d, 73d, 75d };
+        public Act1ClubDefinition AtStop(int stop)
+        {
+            if (stop < 0 || stop >= RouteTargets.Length) return this;
+            return new Act1ClubDefinition(Id, IsBoss, InitialHype, RouteTargets[stop], DurationBars, PassRule);
+        }
 
         public static Act1ClubDefinition NeonBasement => Clubs[0];
 

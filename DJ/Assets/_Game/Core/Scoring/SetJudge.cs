@@ -19,6 +19,12 @@ namespace DeckRogue.Core.Scoring
         private readonly MixerExpressionDetector _expressions = new MixerExpressionDetector();
         private readonly DeckActionDetector _deckActions = new DeckActionDetector();
         private readonly SetArc _arc;
+        private readonly FloorResponse _floor = new FloorResponse();
+        // Non-campaign training / sandbox judges keep their authored scoring unless explicitly bound.
+        private int _floorStop = -1;
+        public FloorResponse.History CaptureFloor(double time) => _floor.Capture(_clock.GetPosition(time).Phrase);
+        public void RestoreFloor(FloorResponse.History history) => _floor.Restore(history);
+        public void BindFloor(int stop) { _floorStop = Math.Max(0, stop); }
         private readonly ScoreEvent[] _found = new ScoreEvent[24];
 
         private double _lastTime = double.NegativeInfinity;
@@ -97,6 +103,7 @@ namespace DeckRogue.Core.Scoring
             if (snapshot.AudioTime < _lastTime)
                 return 0;
 
+            snapshot = FloorResponse.HeardInputs(snapshot);
             _crowdMotion = CrowdMotionImpulse.None;
             MusicPosition position = _clock.GetPosition(snapshot.AudioTime);
             if (snapshot.Paused)
@@ -115,6 +122,8 @@ namespace DeckRogue.Core.Scoring
             }
 
             _hype.Paused = false;
+            _floor.Align(position.Phrase);
+            if (_floorStop >= 0) _floor.Listen(snapshot, _clock.BeatDuration);
             SyncCrowdBar(position);
             int found = 0;
             found = CollectPhrase(snapshot, position, found);
@@ -168,13 +177,11 @@ namespace DeckRogue.Core.Scoring
                 if (SoftNight && scoreEvent.HypeDelta < 0d && scoreEvent.Kind != ScoreKind.BassConflict)
                     scoreEvent = scoreEvent.WithBonus(-scoreEvent.HypeDelta, 0d);
 
-                scoreEvent = TrackAuraModifier.Apply(scoreEvent, snapshot);
-
-                if (!_hype.TryApply(scoreEvent, out ScoreChange change))
+                if (!TryHear(scoreEvent, snapshot, position.Phrase, out ScoreChange change))
                     continue;
                 if (riser)
                     _riserPhrase = riserPhrase;
-                _crowdMotion = CrowdMotion.Max(_crowdMotion, CrowdMotion.FromKind(change.Kind));
+                _crowdMotion = CrowdMotion.Max(_crowdMotion, Motion(change));
                 results[written++] = change;
             }
 
@@ -202,6 +209,44 @@ namespace DeckRogue.Core.Scoring
                 return false;
             _crowdMotion = CrowdMotion.Max(_crowdMotion, CrowdMotion.FromKind(change.Kind));
             return true;
+        }
+
+        // Campaign cues use the same live platter, cooldown and listening history as mixer controls.
+        public bool ApplyEvent(ScoreEvent e, MixSnapshot snapshot, out ScoreChange change)
+        {
+            if (!HandsAllow(e) || snapshot.Paused)
+            {
+                if (!snapshot.Paused) _hype.Spend(e.Id);
+                change = default;
+                return false;
+            }
+            if (!TryHear(e, snapshot, _clock.GetPosition(snapshot.AudioTime).Phrase, out change)) return false;
+            _crowdMotion = CrowdMotion.Max(_crowdMotion, Motion(change));
+            return true;
+        }
+
+        private bool TryHear(ScoreEvent e, MixSnapshot snapshot, int phrase, out ScoreChange change)
+        {
+            change = default;
+            if (!_hype.CanApply(e.Id)) return false;
+            if (_floorStop >= 0 && e.HypeDelta > 0d && FloorResponse.OnAir(snapshot, out _).Length == 0)
+            {
+                _hype.Spend(e.Id);
+                return false;
+            }
+            e = TrackAuraModifier.Apply(e, snapshot);
+            FloorResponse.Voice voice = FloorResponse.Voice.Neutral;
+            if (_floorStop >= 0) e = _floor.Hear(e, snapshot, phrase, _floorStop, out voice, _clock.GetPosition(snapshot.AudioTime).BarInPhrase);
+            if (!_hype.TryApply(e, out change, voice != FloorResponse.Voice.Worn && voice != FloorResponse.Voice.Familiar)) return false;
+            if (voice != FloorResponse.Voice.Neutral) change = change.WithResponse(voice);
+            return true;
+        }
+
+        public static CrowdMotionImpulse Motion(ScoreChange change)
+        {
+            if (change.Response == FloorResponse.Voice.Worn) return CrowdMotionImpulse.None;
+            if (change.Response == FloorResponse.Voice.Familiar) return CrowdMotionImpulse.Nod;
+            return CrowdMotion.FromKind(change.Kind);
         }
 
         /// <summary>
@@ -260,6 +305,7 @@ namespace DeckRogue.Core.Scoring
             _bar = 0;
             _crowdMotion = CrowdMotionImpulse.None;
             _arc.Reset();
+            _floor.Reset();
         }
 
         private void SyncCrowdBar(MusicPosition position)

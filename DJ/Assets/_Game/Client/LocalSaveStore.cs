@@ -303,6 +303,9 @@ namespace DeckRogue.Client
                 offeredTrackIds = ToArray(checkpoint.OfferedTrackIds),
                 chosenTrackId = checkpoint.ChosenTrackId ?? "",
                 cleanCount = checkpoint.CleanCount,
+                dialectCleans = checkpoint.DialectCleans,
+                floorHistory = checkpoint.FloorHistory,
+                floorCallState = checkpoint.FloorCallState,
                 bassConflicts = checkpoint.BassConflicts,
                 cleanPrepCount = checkpoint.CleanPrepCount,
                 cueReadyHonorCount = checkpoint.CueReadyHonorCount,
@@ -332,6 +335,9 @@ namespace DeckRogue.Client
             checkpoint.Reputation = dto.reputation;
             checkpoint.ChosenTrackId = dto.chosenTrackId ?? "";
             checkpoint.CleanCount = dto.cleanCount;
+            checkpoint.DialectCleans = dto.dialectCleans;
+            checkpoint.FloorHistory = dto.floorHistory;
+            checkpoint.FloorCallState = dto.floorCallState;
             checkpoint.BassConflicts = dto.bassConflicts;
             checkpoint.CleanPrepCount = dto.cleanPrepCount;
             checkpoint.CueReadyHonorCount = dto.cueReadyHonorCount;
@@ -426,6 +432,9 @@ namespace DeckRogue.Client
             public string[] offeredTrackIds;
             public string chosenTrackId;
             public int cleanCount;
+            public int dialectCleans;
+            public DeckRogue.Core.Scoring.FloorResponse.History floorHistory;
+            public DeckRogue.Core.Run.FloorRequests.State floorCallState;
             public int bassConflicts;
             public int cleanPrepCount;
             public int cueReadyHonorCount;

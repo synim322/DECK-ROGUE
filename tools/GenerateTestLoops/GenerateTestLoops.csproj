@@ -6,4 +6,7 @@
     <Nullable>disable</Nullable>
     <LangVersion>9.0</LangVersion>
   </PropertyGroup>
+  <ItemGroup>
+    <None Update="MonoFixtureImporter.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

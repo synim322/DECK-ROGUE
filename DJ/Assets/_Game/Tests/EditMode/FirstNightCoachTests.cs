@@ -374,7 +374,8 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(1, card.Number);
             Assert.AreEqual(1, card.Count);
             Assert.IsTrue(card.RequiresAction);
-            Assert.AreEqual("Press LOOP. A mark on these bars.", card.Body);
+            StringAssert.Contains("1/2/4-bar repeat", card.Body);
+            StringAssert.Contains("8 exits", card.Body);
 
             coach.Observe(Visible());
             CoachSignals ack = Visible();
@@ -419,7 +420,8 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(1, card.Number);
             Assert.AreEqual(1, card.Count);
             Assert.IsTrue(card.RequiresAction);
-            Assert.AreEqual("Press CUE on the waiting deck.", card.Body);
+            StringAssert.Contains("quiet deck", card.Body);
+            StringAssert.Contains("next bar", card.Body);
 
             coach.Observe(Visible());
             CoachSignals ack = Visible();
@@ -450,7 +452,8 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(1, card.Number);
             Assert.AreEqual(1, card.Count);
             Assert.IsTrue(card.RequiresAction);
-            Assert.AreEqual("Press CUT. The crossfader jumps.", card.Body);
+            StringAssert.Contains("other deck", card.Body);
+            StringAssert.Contains("first beat of a phrase", card.Body);
 
             coach.Observe(Visible());
             CoachSignals ack = Visible();

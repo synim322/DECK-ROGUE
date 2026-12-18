@@ -31,10 +31,20 @@ namespace DeckRogue.Audio
             _mixBalance = Mathf.Clamp01(s.Crossfader);
             float a = s.A.Playing ? Mathf.Cos(_mixBalance * Mathf.PI * 0.5f) * s.LineA : 0f;
             float b = s.B.Playing ? Mathf.Sin(_mixBalance * Mathf.PI * 0.5f) * s.LineB : 0f;
+            SetPressingLevels(s, a, b, hidden);
             float sum = Mathf.Max(0.001f, a + b);
             _mixFilter = (s.FilterA * a + s.FilterB * b) / sum;
             _mixPerc = (s.PercA * a + s.PercB * b) / sum;
             _mixMusic = (s.MusicA * a + s.MusicB * b) / sum;
+            if (_hasProgramMix)
+            {
+                _mixLive = _mixLive && _pressLevel > 0;
+                _mixFault = _mixFault && _mixLive;
+                _mixBass = _pressBass > .07f;
+                _mixBalance = .5f + _pressBalance * .5f;
+                _mixPerc = _pressPerc;
+                _mixMusic = _pressMusic;
+            }
             _mixLoop = (b > a ? s.LoopLengthBarsB : s.LoopLengthBars) > 0
                 && (b > a ? s.LoopLengthBarsB : s.LoopLengthBars) < 8;
             float target = _mixLive && sum > 0.01f ? Mathf.Clamp01(s.Hype / 100f) : 0f;
@@ -165,9 +175,11 @@ namespace DeckRogue.Audio
 
         private void ReactDancer(ref int x, ref int foot, int person, ref DanceMove move, ref float phase)
         {
+            if (_hasProgramMix && _pressLevel == 0) { move = DanceMove.Nod; phase = 0f; return; }
             if (!_mixLive || _theme == ClubTheme.TheStaticThrone) return;
             ReactBody(ref x, ref foot, person, ref phase);
             if (_mixFault) { move = DanceMove.Nod; phase = 0f; return; }
+            ReactPressingDance(ref x, ref foot, person, ref move, ref phase);
             if (!_mixBass || _mixFilter > 0.7f || _mixLoop) move = DanceMove.Crouch;
             if (_eventStrength > 0f)
             {

@@ -41,7 +41,6 @@ namespace DeckRogue.Audio
         private RunDeckLock _deckLock;
         private string _envelopeNote = "";
         private int _seedSalt;
-        private readonly ScoreChange[] _scores = new ScoreChange[8];
         private DeckRack _rack;
         private TrackLibrary _library;
         private readonly HashSet<string> _playable = new HashSet<string>();
@@ -1207,7 +1206,18 @@ namespace DeckRogue.Audio
             bool cueReady = IsCueReady(DeckId.B) || IsCueReady(DeckId.A);
             int crateCount = _act1 == null ? 0 : _act1.Crate.Count;
             if (_act1 != null)
+            {
                 RunChrome.ApplyAct1(ref snapshot, act1, cueReady, _lastScoreKind, crateCount);
+                if (act1.ReasonId == Act1RunDirector.ReasonFloorCall)
+                    snapshot.RunStatus += " · " + RunChrome.FloorCallLine(_act1.FloorCall);
+                if (act1.IsBoss && act1.Phase == RunPhase.Performing)
+                    snapshot.GoalLabel = RunChrome.LiveBoss(_act1);
+                else if (_act1.FloorCall.Needed > 0 && (act1.Phase == RunPhase.PreClub || act1.Phase == RunPhase.Performing))
+                {
+                    snapshot.FloorCallActive = _act1.FloorCall.Active;
+                    snapshot.GoalLabel = RunChrome.FloorCallLine(_act1.FloorCall);
+                }
+            }
 
             bool reward = act1.Phase == RunPhase.Reward && !_betweenClub;
             bool trackPicked = reward && !string.IsNullOrEmpty(act1.ChosenTrackId);
@@ -1244,6 +1254,14 @@ namespace DeckRogue.Audio
             snapshot.CrowdImpulse = _crowdImpulse;
             snapshot.Reaction = _impulseBeatsLeft > 0 ? _reaction : BoothReaction.None;
             snapshot.FeedbackSerial = _feedbackSerial;
+            DeckMixer.ProgramMix program = _mixer.DescribeProgram(!_paused && IsAudible(DeckId.A),
+                !_paused && IsAudible(DeckId.B), _time.Now);
+            snapshot.HasProgramMix = true;
+            snapshot.ProgramBass = (float)program.Bass;
+            snapshot.ProgramPerc = (float)program.Perc;
+            snapshot.ProgramMusic = (float)program.Music;
+            snapshot.ProgramBalance = (float)program.Balance;
+            snapshot.ProgramLevel = (float)program.Level;
             snapshot.Crossfader = (float)_mixer.Crossfader;
             snapshot.MotionPhase = MotionPhaseOf(position);
             snapshot.FilterA = (float)_mixer.FilterAmount(DeckId.A);
@@ -1500,6 +1518,8 @@ namespace DeckRogue.Audio
                 _hud.SetCrossfader(target);
             if (_mixer != null && System.Math.Abs(_mixer.Crossfader - target) > 0.001d)
                 ApplyCrossfader(target);
+            _mixer.TriggerCut(target > 0.5f ? DeckId.B : DeckId.A, _time.Now, _clock.BeatDuration);
+            PushGains();
             _coachHardCut = true;
         }
 
@@ -1597,10 +1617,10 @@ namespace DeckRogue.Audio
         private void PushDeck(DeckId deck)
         {
             _backend.SetDeckTarget(deck, (float)_mixer.DeckGain(deck));
-            float low = _mixer.IsBassKilled(deck) ? 0f : 1f;
-            _backend.SetStemTarget(deck, StemId.Low, low);
-            _backend.SetStemTarget(deck, StemId.Perc, (float)_mixer.PercTrim(deck));
-            _backend.SetStemTarget(deck, StemId.Music, (float)_mixer.MusicTrim(deck));
+            double time = _time.Now;
+            _backend.SetStemTarget(deck, StemId.Low, (float)_mixer.ProgramTrim(deck, StemId.Low, time));
+            _backend.SetStemTarget(deck, StemId.Perc, (float)_mixer.ProgramTrim(deck, StemId.Perc, time));
+            _backend.SetStemTarget(deck, StemId.Music, (float)_mixer.ProgramTrim(deck, StemId.Music, time));
             _backend.SetFilterAmount(deck, (float)_mixer.FilterAmount(deck));
         }
 
@@ -1633,13 +1653,15 @@ namespace DeckRogue.Audio
                 return;
             }
 
-            int count = _judge.Observe(sample, _scores);
-            _crowd.Apply(_judge.ArcMotion);
+            // UI and choreography consume the SAME accepted events as the campaign.
+            // A second judge forgets cue history and can display a different score after resume.
+            int count = _act1.LastMixCount;
+            _crowd.Apply(_act1.ArcMotion);
             int frameImpulse = -1;
             BoothReaction reaction = BoothReaction.None;
             for (int i = 0; i < count; i++)
             {
-                ScoreChange change = _scores[i];
+                ScoreChange change = _act1.LastMixChange(i);
                 _lastScoreKind = change.Kind.ToString();
                 if (change.Kind == ScoreKind.CleanTransition)
                 {
@@ -1660,12 +1682,12 @@ namespace DeckRogue.Audio
                         if (change.HardCut) reaction = BoothReaction.Cut;
                         break;
                 }
-                int impulse = ImpulseOf(change.Kind);
+                int impulse = change.Response == FloorResponse.Voice.Worn ? -1
+                    : change.Response == FloorResponse.Voice.Familiar ? 1 : ImpulseOf(change.Kind);
                 if (impulse > frameImpulse)
                     frameImpulse = impulse;
-                string note = Note(change);
-                if (note.Length > 0)
-                    SetScoreLine(note, CueOf(change.Kind));
+                string note = HeardNote(change, Note(change));
+                if (note.Length > 0) SetScoreLine(note, HeardCue(change, CueOf(change.Kind)));
             }
 
             if (frameImpulse >= 0)
@@ -1708,10 +1730,18 @@ namespace DeckRogue.Audio
                 {
                     if (honored)
                         _cueBSubmitted = true;
-                    ApplyCrowdImpulse(ScoreKind.CueReadyHonor);
-                    _reaction = BoothReaction.Cue;
-                    SetScoreLine(prepped ? Locale.Pick("Prepared transition.", "Переход с кью.")
-                        : Locale.Pick("Cue request met.", "Зал услышал кью."), HallCue.Clean);
+                    ScoreChange change = _act1.LastCueChange;
+                    bool quiet = change.Response == FloorResponse.Voice.Worn || change.Response == FloorResponse.Voice.Familiar;
+                    if (!quiet) ApplyCrowdImpulse(change.Kind);
+                    else
+                    {
+                        _crowdImpulse = change.Response == FloorResponse.Voice.Familiar ? 1 : 0;
+                        _impulseBeatsLeft = 1;
+                    }
+                    _reaction = quiet ? BoothReaction.None : BoothReaction.Cue;
+                    string note = prepped ? Locale.Pick("Prepared transition.", "Переход с кью.")
+                        : Locale.Pick("Cue request met.", "Зал услышал кью.");
+                    SetScoreLine(HeardNote(change, note), HeardCue(change, HallCue.Clean));
                 }
             }
         }
@@ -2279,33 +2309,27 @@ namespace DeckRogue.Audio
         /// </summary>
         private string DominantAudibleTrackId()
         {
-            bool audibleA = IsAudible(DeckId.A);
-            bool audibleB = IsAudible(DeckId.B);
-            if (!audibleA && !audibleB)
-                return "";
-
-            TrackDefinition trackA = _rack.Loaded(DeckId.A);
-            TrackDefinition trackB = _rack.Loaded(DeckId.B);
-            TrackDefinition dominant;
-            if (audibleB && (!audibleA || _mixer.DeckGain(DeckId.B) >= _mixer.DeckGain(DeckId.A)))
-                dominant = trackB;
-            else
-                dominant = trackA;
-            return dominant == null ? "" : dominant.Id;
+            if (!TryProgramLead(out DeckId side)) return "";
+            TrackDefinition track = _rack.Loaded(side);
+            return track == null ? "" : track.Id;
         }
 
-        /// <summary>Audible low on the deck that is winning the fader. Bass kill reads as silence.</summary>
+        private double ProgramWeight(DeckId side)
+        {
+            return FloorResponse.AudibleWeight(IsAudible(side), _mixer.DeckGain(side),
+                _mixer.StemGain(side, StemId.Low), _mixer.PercTrim(side), _mixer.MusicTrim(side));
+        }
+
+        private bool TryProgramLead(out DeckId side)
+        {
+            double a = ProgramWeight(DeckId.A), b = ProgramWeight(DeckId.B);
+            side = b >= a ? DeckId.B : DeckId.A;
+            return !_paused && System.Math.Max(a, b) >= FloorResponse.MinimumProgramGain;
+        }
+
         private bool DominantLowAudible()
         {
-            bool audibleA = IsAudible(DeckId.A);
-            bool audibleB = IsAudible(DeckId.B);
-            if (!audibleA && !audibleB)
-                return false;
-
-            DeckId side = DeckId.A;
-            if (audibleB && (!audibleA || _mixer.DeckGain(DeckId.B) >= _mixer.DeckGain(DeckId.A)))
-                side = DeckId.B;
-            return _mixer.StemGain(side, StemId.Low) > 0.02d;
+            return TryProgramLead(out DeckId side) && _mixer.StemGain(side, StemId.Low) > 0.02d;
         }
 
         private MixSnapshot Sample()
@@ -2330,15 +2354,11 @@ namespace DeckRogue.Audio
                 string clubId = _act1.Readout.ClubId;
                 if (!string.IsNullOrEmpty(clubId))
                 {
-                    if (!audibleA && !audibleB)
+                    if (!TryProgramLead(out DeckId side))
                         clubMatch = false;
                     else
                     {
-                        TrackDefinition dominant;
-                        if (audibleB && (!audibleA || _mixer.DeckGain(DeckId.B) >= _mixer.DeckGain(DeckId.A)))
-                            dominant = trackB;
-                        else
-                            dominant = trackA;
+                        TrackDefinition dominant = side == DeckId.B ? trackB : trackA;
                         clubMatch = RoomDemand.GenreFits(clubId, dominant == null ? "" : dominant.Genre);
                         _roomKnows = clubMatch;
                     }
@@ -2462,6 +2482,28 @@ namespace DeckRogue.Audio
                 || kind == ScoreKind.HotSwapFumble)
                 return HallCue.Fault;
             return HallCue.None;
+        }
+
+        private static int HeardCue(ScoreChange change, int ordinary)
+        {
+            return change.Response == FloorResponse.Voice.Worn || change.Response == FloorResponse.Voice.Familiar
+                ? HallCue.None : ordinary;
+        }
+
+        private static string HeardNote(ScoreChange change, string ordinary)
+        {
+            switch (change.Response)
+            {
+                case FloorResponse.Voice.Worn:
+                    return Locale.Pick("The floor knows this one. Change the sound.", "Зал знает этот ход. Смени звучание.");
+                case FloorResponse.Voice.Familiar:
+                    return Locale.Pick("Same sound: the crowd only nods.", "Тот же звук: зал лишь кивает.");
+                case FloorResponse.Voice.Pressing:
+                    return Locale.Pick("Record perk +3 · ", "Бонус пластинки +3 · ") + ordinary;
+                case FloorResponse.Voice.Contrast:
+                    return Locale.Pick("They heard the contrast +2.", "Зал услышал контраст +2.");
+                default: return ordinary;
+            }
         }
 
         private static string Note(ScoreChange change)

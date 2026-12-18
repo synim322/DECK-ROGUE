@@ -167,8 +167,18 @@ namespace DeckRogue.Audio
             }
             else if (clubId == Act1ClubIds.TheSignal)
             {
-                english = "Hold the signal, then break through";
-                russian = "Держи сигнал, потом прорвись";
+                english = "Midpoint 48 · land a drop";
+                russian = "К середине 48 · сделай дроп";
+            }
+            else if (clubId == CampaignClubIds.TheStaticThrone)
+            {
+                english = "Midpoint 52 · two clean passes, at most one bass clash";
+                russian = "К середине 52 · два чистых перехода, не больше одного конфликта басов";
+            }
+            else if (clubId == CampaignClubIds.FinalFestival)
+            {
+                english = "Midpoint 58 · clean on a listed genre · drop in the second half";
+                russian = "К середине 58 · чистый переход в жанр зала · дроп во второй половине";
             }
             else if (clubId == Act1ClubIds.NeonBasement || clubId == ClubDirector.NeonBasementId)
             {
@@ -187,6 +197,45 @@ namespace DeckRogue.Audio
         /// <summary>
         /// Canonical GenreFits ids lead the line so the taste is on the door. Same tokens in both languages.
         /// </summary>
+        public static string FloorCallLine(FloorRequests call)
+        {
+            string count = call.Answers + "/" + call.Needed;
+            switch (call.Current)
+            {
+                case FloorRequests.Ask.Space:
+                    return count + L(" AIR ", " ВОЗДУХ ") + System.Math.Min(3, call.ProgressBars)
+                        + L("/3 · mute LOW for 3 bars, or 2 one-bar breaks at different phrase bars",
+                            "/3 · убери низ на 3 такта или дай 2 паузы по такту в разных местах фразы");
+                case FloorRequests.Ask.Weave:
+                    return count + L(" WEAVE ", " СПЛЕТИ ") + System.Math.Min(2, call.ProgressBars)
+                        + L("/2 · blend 2 bars with one bass, or swap lows at 2 different phrase bars",
+                            "/2 · своди 2 такта с одним басом или передай бас в двух разных местах фразы");
+                case FloorRequests.Ask.Hold:
+                    return count + L(" STAY ", " ДЕРЖИ ") + System.Math.Min(9, call.ProgressBars)
+                        + L("/9 · lead 9 bars, cut/return bass; or blend 3 bars with one bass",
+                            "/9 · веди 9 тактов со сбросом и возвратом баса или своди 3 такта с одним басом");
+                default: return count + L(" · floor answered; take Hype to target", " · зал услышал; добери хайп");
+            }
+        }
+
+        public static string LiveBoss(Act1RunDirector run)
+        {
+            string id = run.CurrentClub.Id;
+            int gate = id == Act1ClubIds.TheSignal ? 48 : (id == CampaignClubIds.TheStaticThrone ? 52 : 58);
+            string lockText = run.MidpointChecked
+                ? (run.MidpointPassed ? L("Midpoint ✓", "Середина ✓") : L("Midpoint ×", "Середина ×"))
+                : L("Midpoint ", "К середине ") + gate;
+            if (id == CampaignClubIds.TheStaticThrone)
+                return lockText + L(" · clean ", " · переходы ") + System.Math.Min(2, run.CleanMoves)
+                    + L("/2 · clashes ", "/2 · конфликты ") + run.BassClashes + "/1";
+            if (id == CampaignClubIds.FinalFestival)
+                return lockText + (run.TasteMoves > 0 ? L(" · taste ✓", " · вкус ✓") : L(" · genre pass", " · переход в жанр"))
+                    + (run.BossDropHeard ? L(" · drop ✓", " · дроп ✓") : L(" · late drop", " · дроп во 2-й половине"));
+            return lockText + (run.BossDropHeard ? L(" · drop ✓", " · дроп ✓") : L(" · drop", " · дроп"))
+                + (run.TasteMoves > 0 || run.CleanMoves >= 2 ? L(" · passes ✓", " · переходы ✓")
+                    : L(" · taste or 2 passes", " · вкус или 2 перехода"));
+        }
+
         private static string WithTaste(string clubId, string english, string russian)
         {
             string list = TasteList(clubId);
@@ -314,6 +363,8 @@ namespace DeckRogue.Audio
                 return L("crowd target hit", "цель зала взята");
             if (reasonId == Act1RunDirector.ReasonAct1Clear)
                 return L("Signal broken — Act1 clear", "сигнал сломан — акт I закрыт");
+            if (reasonId == Act1RunDirector.ReasonFloorCall)
+                return L("the floor’s musical request went unanswered", "зал не услышал ответ на просьбу");
             if (reasonId == Act1RunDirector.ReasonTimeout)
                 return L("time ran out before Hype hit the target", "время вышло, хайп не добрал цель");
             if (reasonId == Act1RunDirector.ReasonHypeFloor)
@@ -325,7 +376,7 @@ namespace DeckRogue.Audio
             if (reasonId == Act1RunDirector.ReasonSignalLock)
                 return L("signal lock: Hype too low at mid-set", "замок сигнала: хайп слишком низок к середине");
             if (reasonId == Act1RunDirector.ReasonSignalSurge)
-                return L("signal surge: need a Drop and CueReady honor", "рывок сигнала: нужен дроп и взятый кью");
+                return L("signal: no drop landed", "сигнал: не прозвучал дроп");
             if (reasonId == Act1RunDirector.ReasonSignalClear)
                 return L("Signal broken — the night continues uptown", "сигнал сломан — ночь идёт в аптаун");
             if (reasonId == Act1RunDirector.ReasonThroneClear)
@@ -341,7 +392,7 @@ namespace DeckRogue.Audio
             if (reasonId == Act1RunDirector.ReasonThroneLock)
                 return L("throne: hype too low at mid-set", "трон: хайп слишком низок к середине");
             if (reasonId == Act1RunDirector.ReasonThroneSurge)
-                return L("throne: need a drop and a cue", "трон: нужен дроп и кью");
+                return L("throne: two clean passes, at most one bass clash", "трон: два чистых перехода, не больше одного конфликта басов");
             if (reasonId == Act1RunDirector.ReasonCathedralEcho)
                 return L("cathedral: need two taste cleans", "собор: нужны два чистых по вкусу зала");
             if (reasonId == Act1RunDirector.ReasonExchangeUnpaid)
@@ -351,7 +402,7 @@ namespace DeckRogue.Audio
             if (reasonId == Act1RunDirector.ReasonFestivalLock)
                 return L("festival: hype too low at mid-set", "фестиваль: хайп слишком низок к середине");
             if (reasonId == Act1RunDirector.ReasonFestivalSurge)
-                return L("festival: need a drop plus taste", "фестиваль: нужен дроп и вкус зала");
+                return L("festival: clean into a listed genre and land a second-half drop", "фестиваль: переход в жанр зала и дроп во второй половине");
             return Reason(reasonId);
         }
 

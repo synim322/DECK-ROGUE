@@ -29,14 +29,14 @@ namespace DeckRogue.Core.Tests
             director.HydrateFrom(doc);
             Assert.IsTrue(director.Crate.TryAdd("track_signal_carrier"));
 
-            WinOrdinary(director);
+            LiveMixReplay.Set(director, director.CurrentClub.DurationBars * 2d);
             Assert.AreEqual(0, director.Readout.ClubIndex);
             director.Continue();
             Assert.IsTrue(director.ChooseTrack(director.Readout.OfferedTrack0));
             Assert.IsTrue(director.AdvanceFromReward());
 
             Assert.AreEqual(1, director.Readout.ClubIndex);
-            WinOrdinary(director);
+            LiveMixReplay.Set(director, director.CurrentClub.DurationBars * 2d);
             Assert.AreEqual(SetOutcome.Win, director.Readout.Outcome, director.Readout.ReasonId);
             Assert.AreEqual(RunPhase.Result, director.Readout.Phase);
             Assert.AreEqual(1, director.Readout.ClubIndex);
@@ -101,7 +101,7 @@ namespace DeckRogue.Core.Tests
             doc.UnlockedTrackIds.Add("track_signal_carrier");
             director.HydrateFrom(doc);
 
-            WinOrdinary(director);
+            LiveMixReplay.Set(director, director.CurrentClub.DurationBars * 2d);
             director.Continue();
             Assert.IsTrue(director.ChooseTrack(director.Readout.OfferedTrack0));
             Assert.IsTrue(director.AdvanceFromReward());

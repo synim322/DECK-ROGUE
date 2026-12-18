@@ -296,7 +296,7 @@ namespace DeckRogue.Core.Tests
             if (director.Readout.Phase == RunPhase.PreClub)
                 director.BeginClub();
             director.NotifyCueReadyHonor();
-            PlayDropAndHardCutsForBoss(director, 144d);
+            LiveMixReplay.Set(director, 144d);
 
             Assert.AreEqual(RunPhase.Result, director.Readout.Phase);
             Assert.AreEqual(Act1RunDirector.ReasonSignalClear, director.Readout.ReasonId);
@@ -359,7 +359,7 @@ namespace DeckRogue.Core.Tests
             for (int i = 0; i < Act1Route.OrdinaryPick; i++)
             {
                 Assert.IsFalse(director.Readout.IsBoss);
-                PlayHardCutsForBoss(director, 128d);
+                LiveMixReplay.Set(director, 128d);
                 Assert.AreEqual(SetOutcome.Win, director.Readout.Outcome, director.Readout.ClubId);
                 director.Continue();
                 Assert.IsTrue(director.AdvanceFromReward());

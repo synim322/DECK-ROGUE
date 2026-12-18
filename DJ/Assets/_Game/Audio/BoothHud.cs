@@ -4,6 +4,7 @@ using DeckRogue.Core;
 using DeckRogue.Core.Audio;
 using DeckRogue.Core.Meta;
 using DeckRogue.Core.Run;
+using DeckRogue.Core.Scoring;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -31,6 +32,8 @@ namespace DeckRogue.Audio
         public int BarInPhrase;
         public int PhraseNumber;
         public string Message;
+        public bool HasProgramMix;
+        public float ProgramBass, ProgramPerc, ProgramMusic, ProgramBalance, ProgramLevel;
         public double ElapsedSeconds;
         public int Hype;
         public int Combo;
@@ -41,6 +44,7 @@ namespace DeckRogue.Audio
         public string Venue;
         public string SetLabel;
         public string GoalLabel;
+        public bool FloorCallActive;
         public string ClockLabel;
         public string RunStatus;
         public string RunAction;
@@ -1004,7 +1008,7 @@ namespace DeckRogue.Audio
             PaintHypeBlocks(snapshot);
 
             // Club request / cue takes the goal band. Full string so the briefing can wrap.
-            bool hasRequest = !string.IsNullOrEmpty(snapshot.ClubRequestLabel);
+            bool hasRequest = !snapshot.FloorCallActive && !string.IsNullOrEmpty(snapshot.ClubRequestLabel);
             string goalText = hasRequest ? snapshot.ClubRequestLabel : (snapshot.GoalLabel ?? "");
             if (_goal.text != goalText)
                 _goal.text = goalText;
@@ -1236,6 +1240,8 @@ namespace DeckRogue.Audio
                     title = id;
                 AssignWrapped(_rewardTitles[i], title);
                 string body = BoothUpgrade.Blurb(id);
+                string perk = FloorResponse.CardLine(id);
+                if (perk.Length != 0) body = perk + Locale.Pick(" · once/phrase", " · раз/фразу") + "\n" + body;
                 AssignWrapped(_rewardBodies[i], string.IsNullOrEmpty(body) ? Locale.Pick("into the record crate", "в ящик пластинок") : body);
                 if (_rewardKeys[i] != null)
                     _rewardKeys[i].gameObject.SetActive(!_compactBooth);

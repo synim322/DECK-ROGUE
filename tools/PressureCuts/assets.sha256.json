@@ -1,0 +1,22 @@
+{
+  "DJ/Assets/Resources/DanceCast.png": "bca2ce5ffe942ad8785bc442e24f36c5f9473dff13e425c9c2faa25cc265ac2c",
+  "DJ/Assets/Resources/PressureDance.png": "0c357b1b46bc28ddbdd850c1e14a2419ea475331d848596e89ed4126decc8f17",
+  "DJ/Assets/Resources/PressureRigs.png": "2c3dc4f41c182918e66cb6140319a40b9259cba7b8d061d491720a96e8bbf58d",
+  "DJ/Assets/_Game/Audio/Resources/TestLoops/bass_reactor_low.wav": "e47482019b4fd46cfad389bb9f2e7a3bd654982492b80e9ed8b67cf617a4f731",
+  "DJ/Assets/_Game/Audio/Resources/TestLoops/bass_reactor_music.wav": "ad6aabca8a39fda1a376ebabf1a1522b54272fe0eec4e19e73f0352fe3a03bc5",
+  "DJ/Assets/_Game/Audio/Resources/TestLoops/bass_reactor_perc.wav": "7bf57e32e025b0b1b809b10bac6218827266c41718797cc7058aa037c3db73b3",
+  "DJ/Assets/_Game/Audio/Resources/TestLoops/neon_pulse_low.wav": "a80ac1f371de996659573bf82f2cf2890863158514c536fc5ad057095dacb8c9",
+  "DJ/Assets/_Game/Audio/Resources/TestLoops/neon_pulse_music.wav": "c9291157ea0235f816888a2783cbeade47f75cce2c871349f7702fb552f49b5f",
+  "DJ/Assets/_Game/Audio/Resources/TestLoops/neon_pulse_perc.wav": "ea10feb60d5051e77696e816f4ac12e48fde0738e7fe1d1380cb332103ca4d74",
+  "DJ/Assets/_Game/Audio/Resources/TestLoops/signal_carrier_low.wav": "66449c7d75c4b08fa3c36c940316db42eff9a1a568b85df2919a4ca55682b4fd",
+  "DJ/Assets/_Game/Audio/Resources/TestLoops/signal_carrier_music.wav": "c64b581a42b850e32813e7d1f69d98a00e6621e7106aed196d04cf6a12455ed5",
+  "DJ/Assets/_Game/Audio/Resources/TestLoops/signal_carrier_perc.wav": "33598a34bb0fbfa92b163713285084168948e75de833d4d4d94055dedbdaae65",
+  "DJ/Assets/_Game/Audio/Resources/TestLoops/warehouse_line_low.wav": "ebf3a0479e53c8023913f86d645c1314fa65002aa9e7e5df159b4715d3c44d12",
+  "DJ/Assets/_Game/Audio/Resources/TestLoops/warehouse_line_music.wav": "7088d4e57682c03c3b7714a07261d9e1ea0ece24f944861581a18b36d78a892c",
+  "DJ/Assets/_Game/Audio/Resources/TestLoops/warehouse_line_perc.wav": "75bb7ab031024fc7720813c6f2a33e196417b8a94018ff4c431793ac6f11b626",
+  "DJ/Assets/_Game/Editor/Records/Club/Warehouse Line.wav": "5b818adcc177cf3b2087e89cb4e1507b79e749b4ada8c883d3c75f8199c1a6c7",
+  "DJ/Assets/_Game/Editor/Records/Rewards/Signal Carrier.wav": "14544c30f8ac1fc12c728374ca13146d7553f964fc3e134f58e535d054365e38",
+  "tools/ClubRecords/Mixes/signal_carrier.wav": "14544c30f8ac1fc12c728374ca13146d7553f964fc3e134f58e535d054365e38",
+  "tools/ClubRecords/Mixes/warehouse_line.wav": "5b818adcc177cf3b2087e89cb4e1507b79e749b4ada8c883d3c75f8199c1a6c7",
+  "tools/PressureCuts/pressure-cuts-preview.mp3": "786fc78e14a4475914fc33d0312da5d65e0b3e2c33d5ab60eb9290aacc9436d8"
+}

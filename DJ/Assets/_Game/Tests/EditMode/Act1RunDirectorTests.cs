@@ -287,7 +287,7 @@ namespace DeckRogue.Core.Tests
 
             EnsurePerforming(director);
             director.NotifyCueReadyHonor();
-            PlayDropAndHardCuts(director, 144d);
+            LiveMixReplay.Set(director, 144d);
 
             Act1Readout clear = director.Readout;
             Assert.AreEqual(SetOutcome.Win, clear.Outcome, clear.ReasonId + " hype=" + clear.Hype);
@@ -354,12 +354,12 @@ namespace DeckRogue.Core.Tests
         }
 
         [Test]
-        public void Boss_MissingSurgeHonor_Loses()
+        public void Signal_MissingDrop_LosesWithoutAnyCuePaywall()
         {
             int seed = 0;
             Act1RunDirector director = new Act1RunDirector(seed);
             ClearOrdinary(director);
-            PlayDropAndHardCuts(director, 144d);
+            LiveMixReplay.Set(director, 144d, drop: false);
 
             Assert.GreaterOrEqual(director.Readout.Hype, 65d);
             Assert.AreEqual(SetOutcome.Lose, director.Readout.Outcome);
@@ -458,7 +458,7 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(0, director.ApplyDeckReactions(mix, honor));
             Assert.AreEqual(hypeBefore + 3d, director.Readout.Hype, 1e-9d);
 
-            PlayDropAndHardCuts(director, 144d);
+            LiveMixReplay.Set(director, 144d);
             Act1Readout clear = director.Readout;
             Assert.AreEqual(SetOutcome.Win, clear.Outcome, clear.ReasonId + " hype=" + clear.Hype);
             Assert.AreEqual(Act1RunDirector.ReasonSignalClear, clear.ReasonId);
@@ -528,35 +528,32 @@ namespace DeckRogue.Core.Tests
             int neonSeed = SeedWithClubAt(1, Act1ClubIds.NeonBasement);
             Act1RunDirector neon = ReachClub(neonSeed, 1);
             Assert.AreEqual(Act1ClubIds.NeonBasement, neon.Readout.ClubId);
-            Assert.AreEqual(Act1ClubDefinition.NeonBasement.TargetHype, neon.Readout.TargetHype, 1e-9d);
-            PumpHonors(neon, 16);
-            PlayRiseThenHold(neon, 128d);
+            Assert.AreEqual(Act1ClubDefinition.NeonBasement.AtStop(1).TargetHype, neon.Readout.TargetHype, 1e-9d);
+            LiveMixReplay.Set(neon, 128d);
             Act1Readout neonNight = neon.Readout;
-            Assert.GreaterOrEqual(neonNight.Hype, Act1ClubDefinition.NeonBasement.TargetHype);
+            Assert.GreaterOrEqual(neonNight.Hype, Act1ClubDefinition.NeonBasement.AtStop(1).TargetHype);
             Assert.AreEqual(SetOutcome.Win, neonNight.Outcome, neonNight.ReasonId + " hype=" + neonNight.Hype);
             Assert.AreEqual(RunPhase.Result, neonNight.Phase);
             Assert.AreEqual(Act1RunDirector.ReasonTargetMet, neonNight.ReasonId);
 
             int warehouseSeed = SeedWithClubAt(1, Act1ClubIds.WarehousePulse);
             Act1RunDirector warehouse = ReachClub(warehouseSeed, 1);
-            Assert.AreEqual(Act1ClubDefinition.WarehousePulse.TargetHype, warehouse.Readout.TargetHype, 1e-9d);
+            Assert.AreEqual(Act1ClubDefinition.WarehousePulse.AtStop(1).TargetHype, warehouse.Readout.TargetHype, 1e-9d);
             EnsurePerforming(warehouse);
             warehouse.NotifyCleanPrepTransition();
-            PumpHonors(warehouse, 16);
-            PlayOneCleanOnto(warehouse, "track_mutabor_pulse", 128d);
+            LiveMixReplay.Set(warehouse, 128d);
             Act1Readout dialect = warehouse.Readout;
-            Assert.GreaterOrEqual(dialect.Hype, Act1ClubDefinition.WarehousePulse.TargetHype);
+            Assert.GreaterOrEqual(dialect.Hype, Act1ClubDefinition.WarehousePulse.AtStop(1).TargetHype);
             Assert.AreEqual(SetOutcome.Win, dialect.Outcome, dialect.ReasonId + " hype=" + dialect.Hype);
             Assert.AreEqual(RunPhase.Result, dialect.Phase);
             Assert.AreEqual(Act1RunDirector.ReasonTargetMet, dialect.ReasonId);
 
             int bassSeed = SeedWithClubAt(1, Act1ClubIds.BassFactory);
             Act1RunDirector bass = ReachClub(bassSeed, 1);
-            Assert.AreEqual(Act1ClubDefinition.BassFactory.TargetHype, bass.Readout.TargetHype, 1e-9d);
-            PumpHonors(bass, 16);
-            PlayOneCleanOnto(bass, "track_mutabor_pulse", 128d);
+            Assert.AreEqual(Act1ClubDefinition.BassFactory.AtStop(1).TargetHype, bass.Readout.TargetHype, 1e-9d);
+            LiveMixReplay.Set(bass, 128d);
             Act1Readout bassNight = bass.Readout;
-            Assert.GreaterOrEqual(bassNight.Hype, Act1ClubDefinition.BassFactory.TargetHype);
+            Assert.GreaterOrEqual(bassNight.Hype, Act1ClubDefinition.BassFactory.AtStop(1).TargetHype);
             Assert.AreEqual(SetOutcome.Win, bassNight.Outcome, bassNight.ReasonId + " hype=" + bassNight.Hype);
             Assert.AreEqual(RunPhase.Result, bassNight.Phase);
             Assert.AreEqual(Act1RunDirector.ReasonTargetMet, bassNight.ReasonId);
@@ -763,7 +760,7 @@ namespace DeckRogue.Core.Tests
                 || club.PassRule == Act1PassRule.ThroneLock
                 || club.PassRule == Act1PassRule.ClearLine)
                 director.NotifyCueReadyHonor();
-            PlayDropAndHardCuts(director, club.DurationBars * 2d);
+            LiveMixReplay.Set(director, club.DurationBars * 2d);
         }
 
         private static void ClearOrdinary(Act1RunDirector director)
@@ -771,7 +768,7 @@ namespace DeckRogue.Core.Tests
             for (int i = 0; i < Act1Route.OrdinaryPick; i++)
             {
                 Assert.IsFalse(director.Readout.IsBoss);
-                PlayHardCuts(director, 128d);
+                LiveMixReplay.Set(director, 128d);
                 Assert.AreEqual(SetOutcome.Win, director.Readout.Outcome, director.Readout.ClubId + " " + director.Readout.ReasonId);
                 director.Continue();
                 Assert.IsTrue(director.AdvanceFromReward());
@@ -783,7 +780,7 @@ namespace DeckRogue.Core.Tests
             var director = new Act1RunDirector(seed);
             for (int i = 0; i < index; i++)
             {
-                PlayHardCuts(director, 128d);
+                LiveMixReplay.Set(director, 128d);
                 Assert.AreEqual(
                     SetOutcome.Win,
                     director.Readout.Outcome,

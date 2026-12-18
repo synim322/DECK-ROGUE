@@ -31,12 +31,20 @@ namespace GenerateTestLoops
 
         private static int Main(string[] args)
         {
-            string folder = args.Length > 0
-                ? args[0]
-                : Path.GetFullPath(Path.Combine(
-                    AppContext.BaseDirectory,
-                    "..", "..", "..", "..", "..",
-                    "DJ", "Assets", "_Game", "Audio", "Resources", "TestLoops"));
+            // The shipped crate now contains authored, level-matched records. Never overwrite it
+            // with these historical diagnostic fixtures (or apply DeleteRetired to it).
+            if (args.Length != 1)
+            {
+                Console.Error.WriteLine("Usage: GenerateTestLoops <scratch-output-folder>. For the playable records, see tools/PressureCuts/README.md.");
+                return 2;
+            }
+            string folder = Path.GetFullPath(args[0]);
+            string portable = folder.Replace('\\', '/').TrimEnd('/');
+            if (portable.EndsWith("/DJ/Assets/_Game/Audio/Resources/TestLoops", StringComparison.OrdinalIgnoreCase))
+            {
+                Console.Error.WriteLine("This is the playable crate. Use a scratch folder for test fixtures.");
+                return 2;
+            }
             Directory.CreateDirectory(folder);
 
             var chords = new[]
@@ -1166,7 +1174,7 @@ namespace GenerateTestLoops
         {
             string path = Path.Combine(folder, "neon_pulse_low.wav.meta");
             if (!File.Exists(path))
-                throw new InvalidOperationException("Missing AudioImporter template " + path);
+                path = Path.Combine(AppContext.BaseDirectory, "MonoFixtureImporter.txt");
             string template = File.ReadAllText(path);
             if (template.IndexOf("forceToMono: 1", StringComparison.Ordinal) < 0
                 || template.IndexOf("loadType: 0", StringComparison.Ordinal) < 0
@@ -1180,9 +1188,8 @@ namespace GenerateTestLoops
         private static HashSet<string> LoadGuids(string folder)
         {
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            string assets = Path.GetFullPath(Path.Combine(folder, "..", "..", "..", ".."));
-            string root = Directory.Exists(assets) ? assets : folder;
-            foreach (string meta in Directory.EnumerateFiles(root, "*.meta", SearchOption.AllDirectories))
+            // This CLI now targets a standalone fixture folder. Do not walk its ancestors.
+            foreach (string meta in Directory.EnumerateFiles(folder, "*.meta", SearchOption.AllDirectories))
             {
                 string text;
                 try

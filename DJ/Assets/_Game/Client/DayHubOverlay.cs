@@ -624,7 +624,8 @@ namespace DeckRogue.Client
             int price;
             if (!DeckCatalog.TryGetPrice(id, out price) || doc.MetaCoins < price)
             {
-                ShellUi.Label(parent, "State", Locale.Pick("Short", "Мало"), 22, TextAnchor.MiddleCenter, DayLightPalette.Sun, min, max);
+                ShellUi.Label(parent, "State", (id == profile.NextBoothLayer() ? Locale.Pick("Next · ", "Дальше · ") : "")
+                    + Locale.Pick("Need ", "Ещё ") + System.Math.Max(0, price - doc.MetaCoins), 19, TextAnchor.MiddleCenter, DayLightPalette.Sun, min, max);
                 return;
             }
 
@@ -632,7 +633,7 @@ namespace DeckRogue.Client
             ShellUi.Button(
                 parent,
                 "Buy",
-                Locale.Pick("Buy", "Купить"),
+                id == profile.NextBoothLayer() ? Locale.Pick("Next · Buy", "Дальше · Купить") : Locale.Pick("Buy", "Купить"),
                 22,
                 min,
                 max,
@@ -691,7 +692,7 @@ namespace DeckRogue.Client
 
             if (doc.MetaCoins < DeckCatalog.SpareLeashPrice)
             {
-                ShellUi.Label(face, "State", Locale.Pick("Short", "Мало"), 22, TextAnchor.MiddleCenter, DayLightPalette.Sun, min, max);
+                ShellUi.Label(face, "State", Locale.Pick("Need ", "Ещё ") + (DeckCatalog.SpareLeashPrice - doc.MetaCoins), 19, TextAnchor.MiddleCenter, DayLightPalette.Sun, min, max);
                 return;
             }
 

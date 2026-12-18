@@ -43,7 +43,9 @@ namespace DeckRogue.Core.Scoring
             }
         }
 
-        public bool TryApply(ScoreEvent scoreEvent, out ScoreChange change)
+        public bool CanApply(string id) => !Paused && !string.IsNullOrEmpty(id) && !_seen.Contains(id);
+
+        public bool TryApply(ScoreEvent scoreEvent, out ScoreChange change, bool moveCrowd = true)
         {
             change = default;
             if (Paused || scoreEvent.Id == null || scoreEvent.Id.Length == 0)
@@ -59,7 +61,7 @@ namespace DeckRogue.Core.Scoring
             double reputationDelta = scoreEvent.ReputationBase * Combo;
             Hype = Clamp(Hype + scoreEvent.HypeDelta, 0d, 100d);
             Reputation = Math.Max(0d, Reputation + reputationDelta);
-            _crowd.Note(scoreEvent.Kind);
+            if (moveCrowd) _crowd.Note(scoreEvent.Kind);
             change = new ScoreChange(
                 scoreEvent.Id,
                 scoreEvent.Kind,

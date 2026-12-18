@@ -9,22 +9,11 @@ namespace DeckRogue.Core.Scoring
     {
         /// <summary>
         /// Dominant audible deck: if both playing, higher gain wins; tie goes to B.
-        /// If only one playing, that one. If neither, empty.
+        /// Paused or both effectively silent gives no aura.
         /// </summary>
         public static string DominantTrackId(MixSnapshot snapshot)
         {
-            if (snapshot.DeckAPlaying && snapshot.DeckBPlaying)
-            {
-                if (snapshot.GainA > snapshot.GainB)
-                    return snapshot.TrackA;
-                return snapshot.TrackB;
-            }
-
-            if (snapshot.DeckAPlaying)
-                return snapshot.TrackA;
-            if (snapshot.DeckBPlaying)
-                return snapshot.TrackB;
-            return "";
+            return FloorResponse.OnAir(snapshot, out _);
         }
 
         /// <summary>

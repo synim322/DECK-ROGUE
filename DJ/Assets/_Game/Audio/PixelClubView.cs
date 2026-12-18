@@ -206,7 +206,7 @@ namespace DeckRogue.Audio
         private const int CastFrames = 8;
         private const int CastMoves = 6;
         private const int CastPeople = 6;
-        private enum DanceMove { Nod, Step, Reach, Crouch, Walk, Sway }
+        private enum DanceMove { Nod, Step, Reach, Crouch, Walk, Sway, HeelToe, Jack, Signal }
 
         private void DrawDancer(int x, int foot, int person, DanceMove move, float phase)
         {
@@ -215,7 +215,11 @@ namespace DeckRogue.Audio
             int frame = Mathf.FloorToInt(Mathf.Repeat(phase, 2f) * 4f);
             int stride = CastFrames * CastWidth;
             // Unity stores the bottom scanline first. Artwork rows run from top to bottom.
-            int row = CastPeople * CastMoves - 1 - (person % CastPeople * CastMoves + (int)move);
+            bool extra = (int)move >= CastMoves && _pressureDance != null;
+            int moves = extra ? 3 : CastMoves;
+            int pose = extra ? (int)move - CastMoves : (int)move % CastMoves;
+            Color32[] sheet = extra ? _pressureDance : _danceCast;
+            int row = CastPeople * moves - 1 - (person % CastPeople * moves + pose);
             int start = row * CastHeight * stride + frame * CastWidth;
             for (int sy = 0; sy < CastHeight; sy++)
             {
@@ -224,11 +228,11 @@ namespace DeckRogue.Audio
                 for (int sx = 0; sx < CastWidth; sx++)
                 {
                     int dx = x - CastWidth / 2 + sx;
-                    Color32 c = _danceCast[start + sy * stride + sx];
+                    Color32 c = sheet[start + sy * stride + sx];
                     if (c.a != 0 && (uint)dx < Width)
                     {
                         if (_mixLive && !_mixFault && sy > 20 && sx > 0
-                            && _danceCast[start + sy * stride + sx - 1].a == 0)
+                            && sheet[start + sy * stride + sx - 1].a == 0)
                             c = Color.Lerp(c, _pal.Mint, Mathf.Clamp01(_mixEnergy * 0.2f + _eventStrength * 0.3f));
                         _pixels[y * Width + dx] = c;
                     }
@@ -246,6 +250,7 @@ namespace DeckRogue.Audio
             var cast = Resources.Load<Texture2D>("DanceCast");
             if (cast != null && cast.width == CastWidth * CastFrames && cast.height == CastHeight * CastMoves * CastPeople)
                 _danceCast = cast.GetPixels32();
+            LoadPressureArt();
             var projections = Resources.Load<Texture2D>("RewardProjections");
             if (projections != null && projections.width == ProjectionSize * 13 && projections.height == ProjectionSize)
                 _projections = projections.GetPixels32();
@@ -289,6 +294,7 @@ namespace DeckRogue.Audio
             _pal = BuildPalette(theme);
             var hall = Resources.Load<Texture2D>("Hall" + theme);
             _hallArt = hall != null && hall.width == Width && hall.height == Height ? hall.GetPixels32() : null;
+            InstallPressureRig(theme);
         }
 
         /// <summary>
@@ -989,6 +995,7 @@ namespace DeckRogue.Audio
 
             DrawRewardProjection(motionPhase, bassHeard, bassClash);
             DrawMixLighting(motionPhase);
+            DrawPressingEvent(trackId, motionPhase);
             if (crowdHeads > 0)
                 DrawLadderCrowd(beat, impulse, motionPhase, motionStep, crowdHeads, trackId, bassHeard, p);
             else
@@ -1699,7 +1706,7 @@ namespace DeckRogue.Audio
                 DrawFloorTicks(ticks, beat, p);
             }
 
-            int n = LayoutLadder(heads, _slotX, _slotFoot);
+            int n = LayoutDancers(heads, _slotX, _slotFoot);
             bool frozen = _theme == ClubTheme.TheStaticThrone;
             bool verbRow = heads == 6;
             CrowdVerbPose verb = default(CrowdVerbPose);
@@ -2135,7 +2142,7 @@ namespace DeckRogue.Audio
                 return;
             }
 
-            int oldN = LayoutLadder(_residentHeads, _slotX, _slotFoot);
+            int oldN = LayoutDancers(_residentHeads, _slotX, _slotFoot);
             for (int i = 0; i < oldN; i++)
             {
                 _keepX[i] = _slotX[i];
@@ -2143,7 +2150,7 @@ namespace DeckRogue.Audio
                 _slotTaken[i] = 0;
             }
 
-            int newN = LayoutLadder(heads, _slotX, _slotFoot);
+            int newN = LayoutDancers(heads, _slotX, _slotFoot);
             for (int k = 0; k < newN; k++)
             {
                 int best = -1;
@@ -2840,6 +2847,7 @@ namespace DeckRogue.Audio
 
         private void DrawSign(int x, int y, Color32 neon, bool flash, ClubPalette p)
         {
+            if (DrawClubIdentifier(x, y, neon, flash, p)) return;
             const int boardWidth = 168;
             const int boardHeight = 44;
             FillRect(x, y, boardWidth, boardHeight, p.Panel);

@@ -16,6 +16,64 @@ namespace DeckRogue.Core.Audio
         private readonly double[] _musicTrim = new double[2];
         private readonly double[] _line = new double[2];
         private double _position;
+        private int _cutDeck = -1;
+        private double _cutStart;
+        private double _cutBeat;
+
+        // The Knife's CUT paddle chokes the incoming tops in two sixteenth-note
+        // windows over ONE beat. Bass stays straight. Manual fader and original trims
+        // are untouched; another press may switch decks but cannot extend the pulse.
+        public void TriggerCut(DeckId incoming, double audioTime, double beatDuration)
+        {
+            if (double.IsNaN(audioTime) || double.IsInfinity(audioTime) || !(beatDuration > 0d)
+                || double.IsNaN(beatDuration) || double.IsInfinity(beatDuration)) return;
+            if (_cutDeck >= 0 && audioTime >= _cutStart && audioTime < _cutStart + _cutBeat) return;
+            _cutDeck = Index(incoming);
+            _cutStart = audioTime;
+            _cutBeat = beatDuration;
+        }
+
+        public double ProgramTrim(DeckId deck, StemId stem, double audioTime)
+        {
+            if (stem == StemId.Low) return IsBassKilled(deck) ? 0d : 1d;
+            double trim = stem == StemId.Perc ? PercTrim(deck) : MusicTrim(deck);
+            if (Index(deck) != _cutDeck || audioTime < _cutStart || audioTime >= _cutStart + _cutBeat)
+                return trim;
+            double beat = (audioTime - _cutStart) / _cutBeat;
+            if (beat >= 0.25d && beat < 0.50d) return trim * 0.12d;
+            if (beat >= 0.75d) return trim * 0.35d;
+            return trim;
+        }
+
+        public readonly struct ProgramMix
+        {
+            public readonly double Bass, Perc, Music, Balance, Level;
+            public ProgramMix(double bass, double perc, double music, double balance)
+            { Bass = bass; Perc = perc; Music = music; Balance = balance; Level = Math.Max(bass, Math.Max(perc, music)); }
+        }
+
+        // Continuous, score-independent pose weights. This estimates the instrument
+        // buses after fader, mute, trim, cut articulation and LPF; not PCM analysis.
+        public ProgramMix DescribeProgram(bool playingA, bool playingB, double audioTime)
+        {
+            ReadBus(DeckId.A, playingA, audioTime, out double lowA, out double percA, out double musicA);
+            ReadBus(DeckId.B, playingB, audioTime, out double lowB, out double percB, out double musicB);
+            double a = Math.Max(lowA, Math.Max(percA, musicA)), b = Math.Max(lowB, Math.Max(percB, musicB));
+            double sum = a + b;
+            return new ProgramMix(Power(lowA, lowB), Power(percA, percB), Power(musicA, musicB),
+                sum <= 0.0001d ? 0d : (b - a) / sum);
+        }
+
+        private void ReadBus(DeckId deck, bool playing, double time, out double bass, out double perc, out double music)
+        {
+            double gain = playing ? DeckGain(deck) : 0d;
+            double closed = FilterAmount(deck);
+            bass = gain * ProgramTrim(deck, StemId.Low, time) * (1d - 0.18d * closed);
+            perc = gain * ProgramTrim(deck, StemId.Perc, time) * (1d - 0.92d * closed);
+            music = gain * ProgramTrim(deck, StemId.Music, time) * (1d - 0.75d * closed);
+        }
+
+        private static double Power(double a, double b) => Math.Min(1d, Math.Sqrt(a * a + b * b));
 
         public DeckMixer()
         {

@@ -118,10 +118,10 @@ namespace DeckRogue.Core.Run
                     CampaignCast.Nyx.Badge,
                     Locale.Pick(
                         "Long lines outside. Longer phrases inside.\n"
-                        + "Keep deck B ready — if the groove goes stale without a prep, I cut your power.\n"
+                        + "Keep the next record ready. Same sound too often, and the back row stops dancing.\n"
                         + "Mira says the Signal is listening through the fog machines. Don't give it a boring night.",
                         "Снаружи длинные очереди. Внутри — длинные фразы.\n"
-                        + "Держи деку B готовой: застой без подготовки — и я рублю тебе ток.\n"
+                        + "Держи следующую пластинку наготове. Повторишь один ход лишний раз, и задний ряд замрёт.\n"
                         + "Мира говорит, Сигнал слушает через дым-машины. Не отдавай ему скучную ночь."));
             }
 
@@ -146,11 +146,11 @@ namespace DeckRogue.Core.Run
                     CampaignCast.Antenna.Badge,
                     Locale.Pick(
                         "You climbed the basement circuit. Cute.\n"
-                        + "Hold the lock through the midpoint. Then surge — a drop and an honored cue.\n"
+                        + "I need 48 by halfway. Land a drop; give me one pass into my sound, or two clean passes.\n"
                         + "Fail, and every club you touched goes back to my loop.\n"
                         + "Mira: \"Take the booth. Break the carrier.\"",
                         "Ты поднялся по подвальному контуру. Мило.\n"
-                        + "Держи замок до середины. Потом рывок — дроп и взятый кью.\n"
+                        + "К середине набери 48. Сделай дроп и один переход в мой жанр или два чистых перехода.\n"
                         + "Сорвёшься — и каждый клуб, которого ты коснулся, снова в моей петле.\n"
                         + "Мира: «Займи пульт. Сломай носитель»."));
             }
@@ -176,10 +176,10 @@ namespace DeckRogue.Core.Run
                     CampaignCast.KidVoltage.Badge,
                     Locale.Pick(
                         "Yellow and blue down the block. Hard floor. No mercy, no strobe lecture.\n"
-                        + "They need a drop and a clean transition — miss either and you don't leave.\n"
+                        + "They love a drop and a clean transition. Let the room tell you which it wants next.\n"
                         + "I'm already on the next flyer if this room goes quiet.",
                         "Жёлтый и синий по кварталу. Жёсткий пол. Без пощады и без лекции про строб.\n"
-                        + "Им нужен дроп и чистый переход — промахнёшься в одном, и ты не выйдешь.\n"
+                        + "Они любят дропы и чистые переходы. По танцам поймёшь, что нужно сейчас.\n"
                         + "Если зал затихнет, я уже на следующей афише."));
             }
 
@@ -204,10 +204,10 @@ namespace DeckRogue.Core.Run
                     CampaignCast.StaticCrown.Badge,
                     Locale.Pick(
                         "Uptown ends here. Sit the throne or become static yourself.\n"
-                        + "Hold the room through the midpoint. Then a drop and an honored cue.\n"
+                        + "Hold 52 by halfway. Trade the decks cleanly twice. One bass clash I forgive. Two I remember.\n"
                         + "Mira only opens Act III if this room bows.",
                         "Аптаун кончается здесь. Сядь на трон — или сам стань статикой.\n"
-                        + "Держи зал до середины. Потом дроп и взятый кью.\n"
+                        + "К середине набери 52. Дважды чисто передай звук с деки на деку. Один конфликт басов прощу. Два запомню.\n"
                         + "Мира откроет акт III, только если эта комната склонится."));
             }
 
@@ -260,11 +260,11 @@ namespace DeckRogue.Core.Run
                     CampaignCast.FestivalChoir.Badge,
                     Locale.Pick(
                         "Last booth. The whole city on one PA.\n"
-                        + "Hold the room through the middle. Then a drop — on a record the city claims as its own.\n"
+                        + "Hold 58 by halfway. Give us a clean pass into a genre we know. Save a drop for the second half.\n"
                         + "Win and the nights are free. Lose and you become another carrier.\n"
                         + "Mira: \"This is the last booth. Make it count.\"",
                         "Последний пульт. Весь город на одном звуке.\n"
-                        + "Держи зал до середины. Потом дроп — на пластинке, которую город признает своей.\n"
+                        + "К середине набери 58. Чисто сведи в жанр, который город знает. Оставь дроп на вторую половину.\n"
                         + "Победишь — ночи свободны. Проиграешь — станешь ещё одним носителем.\n"
                         + "Мира: «Это последний пульт. Сделай так, чтобы считалось»."));
             }

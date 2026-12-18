@@ -95,6 +95,23 @@ fs.mkdirSync(masters,{recursive:true});
 const editorShelf = fileURLToPath(new URL('../../DJ/Assets/_Game/Editor/Records/',import.meta.url));
 const rewardIds = new Set(['voltage_alley','mutabor_pulse','foundry_drop','afterglow_key','mirror_shunt','signal_carrier']);
 const preview = [];
+// These four presses are authored in ../PressureCuts/render.py. Keep legacy
+// regeneration from flattening their stereo MUSIC or replacing their masters.
+const pressureCuts = new Set(['neon_pulse','bass_reactor','warehouse_line','signal_carrier']);
+function currentMonoMix(id) {
+  const stems = ['low','perc','music'].map(role=>fs.readFileSync(path.join(dir,id+'_'+role+'.wav')));
+  const mix = new Float32Array(frames);
+  for (const raw of stems) {
+    // All four replacement sources are canonical 44-byte PCM16 WAVs.
+    const channels=raw.readUInt16LE(22);
+    if(raw.toString('ascii',36,40)!=='data' || raw.readUInt32LE(24)!==rate ||
+        raw.readUInt16LE(34)!==16 || raw.length!==44+frames*channels*2)
+      throw Error('Run tools/PressureCuts/render.py before the legacy reel: '+id);
+    for(let i=0;i<frames;i++) for(let c=0;c<channels;c++)
+      mix[i]+=raw.readInt16LE(44+2*(i*channels+c))/(32768*channels);
+  }
+  return mix;
+}
 function wav(samples) {
   const b = Buffer.alloc(44 + samples.length*2);
   b.write('RIFF'); b.writeUInt32LE(b.length-8,4); b.write('WAVEfmt ',8);
@@ -105,6 +122,15 @@ function wav(samples) {
   return b;
 }
 function render([id,voice,kicks,bass,hook,roots,swing],index) {
+  if(pressureCuts.has(id) || process.argv.includes('--preview-only')) {
+    if(shelfIds.has(id)) {
+      const impact=[4,5,4,6][index%4]*16*step;
+      const excerpt=currentMonoMix(id).slice(impact-2*rate,impact+2*rate);
+      for(let i=0;i<excerpt.length;i++) excerpt[i]*=Math.min(1,i/240,(excerpt.length-1-i)/480);
+      preview.push(excerpt);
+    }
+    return;
+  }
   if(bass.length!==16 || hook.length!==16 || roots.length!==8) throw Error(id);
   const [low,perc,music] = Array.from({length:3},()=>new Float32Array(frames));
   let seed = 12577 + index;
@@ -234,4 +260,6 @@ scores.forEach(render);
 const reelOrder=[0,1,2,3,10,11,12,13,14,15,16,9,4,5,6,7,17,8];
 const reel=new Float32Array(preview.length*preview[0].length);
 reelOrder.forEach((record,i)=>reel.set(preview[record],i*preview[record].length));
-fs.writeFileSync(new URL('club-records-preview.wav',import.meta.url),wav(reel));
+// The checked-in 2026 legacy reel remains archival. Write a new reel only to an explicit destination.
+const target=process.argv.find(arg=>arg.startsWith('--preview-out='));
+if(target) fs.writeFileSync(path.resolve(target.slice('--preview-out='.length)),wav(reel));

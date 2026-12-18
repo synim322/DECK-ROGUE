@@ -144,6 +144,8 @@ namespace DeckRogue.Core.Run
         private Act1ClubDefinition _club;
         private double _clubDuration;
         private SetJudge _judge;
+        public FloorRequests FloorCall { get; } = new FloorRequests();
+        public const string ReasonFloorCall = "floor_call_unanswered";
         private bool _handsBound;
         private DeckKit _hands;
         private RunPhase _phase;
@@ -268,6 +270,8 @@ namespace DeckRogue.Core.Run
 
         public void Tick(MixSnapshot snapshot)
         {
+            LastMixCount = 0;
+            if (snapshot.Paused) FloorCall.Suspend();
             if (_phase != RunPhase.Performing)
                 return;
             if (double.IsNaN(snapshot.AudioTime) || double.IsInfinity(snapshot.AudioTime))
@@ -415,12 +419,12 @@ namespace DeckRogue.Core.Run
             if (double.IsNaN(snapshot.AudioTime) || double.IsInfinity(snapshot.AudioTime))
                 return 0;
 
-            int found = _deckReactions.Collect(snapshot, cues, _reactionEvents, 0);
+            int found = _deckReactions.Collect(FloorResponse.HeardInputs(snapshot), cues, _reactionEvents, 0);
             int applied = 0;
             for (int i = 0; i < found; i++)
             {
                 ScoreEvent scoreEvent = _reactionEvents[i];
-                if (!_judge.ApplyEvent(scoreEvent, out _))
+                if (!_judge.ApplyEvent(scoreEvent, snapshot, out ScoreChange change))
                     continue;
 
                 applied++;
@@ -428,11 +432,13 @@ namespace DeckRogue.Core.Run
                 if (kind == ScoreKind.CueReadyHonor)
                 {
                     _cueReadyHonorCount++;
+                    LastCueChange = change;
                     honored = true;
                 }
                 else if (kind == ScoreKind.CleanPrepTransition)
                 {
                     _cleanPrepCount++;
+                    LastCueChange = change;
                     prepped = true;
                 }
             }
@@ -489,6 +495,12 @@ namespace DeckRogue.Core.Run
             checkpoint.DeckId = deckId ?? "";
             checkpoint.ChosenTrackId = _chosenTrack ?? "";
             checkpoint.CleanCount = _cleanCount;
+            checkpoint.DialectCleans = _dialectCleans;
+            if (_phase == RunPhase.Performing)
+            {
+                checkpoint.FloorHistory = _judge.CaptureFloor(_lastAudioTime);
+                checkpoint.FloorCallState = FloorCall.Capture();
+            }
             checkpoint.BassConflicts = _bassConflicts;
             checkpoint.CleanPrepCount = _cleanPrepCount;
             checkpoint.CueReadyHonorCount = _cueReadyHonorCount;
@@ -529,6 +541,11 @@ namespace DeckRogue.Core.Run
             _judge = NewJudge();
             OpenClub(checkpoint.ClubIndex, keepReputation: false);
             _judge.RestoreSet(checkpoint.Hype, checkpoint.Combo, checkpoint.Reputation);
+            if (checkpoint.Phase == RunPhase.Performing)
+            {
+                _judge.RestoreFloor(checkpoint.FloorHistory);
+                FloorCall.Restore(checkpoint.FloorCallState, checkpoint.ElapsedSeconds > 0d);
+            }
 
             _phase = checkpoint.Phase;
             _outcome = checkpoint.Outcome;
@@ -539,6 +556,8 @@ namespace DeckRogue.Core.Run
             _anchored = false;
             _chosenTrack = checkpoint.ChosenTrackId ?? "";
             _cleanCount = checkpoint.CleanCount;
+            _anyCleans = _cleanCount;
+            _dialectCleans = Math.Min(_cleanCount, Math.Max(0, checkpoint.DialectCleans));
             _bassConflicts = checkpoint.BassConflicts;
             _cleanPrepCount = checkpoint.CleanPrepCount;
             _cueReadyHonorCount = checkpoint.CueReadyHonorCount;
@@ -564,8 +583,9 @@ namespace DeckRogue.Core.Run
         private void OpenClub(int index, bool keepReputation)
         {
             _clubIndex = index;
-            _club = Act1ClubDefinition.Require(_route[index]);
+            _club = Act1ClubDefinition.Require(_route[index]).AtStop(index);
             _clubDuration = _clock.BarDuration * _club.DurationBars;
+            FloorCall.Open(_club.Id, index, _club.IsBoss, _seed);
             _phase = RunPhase.PreClub;
             _outcome = SetOutcome.InProgress;
             _reason = "";
@@ -585,6 +605,7 @@ namespace DeckRogue.Core.Run
                     _judge.BeginNextSet(open);
             }
 
+            _judge.BindFloor(index);
             _judge.SoftNight = index == 0;
         }
 
@@ -674,27 +695,25 @@ namespace DeckRogue.Core.Run
         /// </summary>
         private static string DominantTrackId(MixSnapshot snapshot)
         {
-            bool a = snapshot.DeckAPlaying;
-            bool b = snapshot.DeckBPlaying;
-            if (a && b)
-            {
-                if (snapshot.GainB > snapshot.GainA)
-                    return snapshot.TrackB ?? "";
-                if (snapshot.GainA > snapshot.GainB)
-                    return snapshot.TrackA ?? "";
-                return snapshot.TrackB ?? "";
-            }
-
-            if (b)
-                return snapshot.TrackB ?? "";
-            if (a)
-                return snapshot.TrackA ?? "";
-            return "";
+            return FloorResponse.OnAir(snapshot, out _);
         }
+
+        public bool MidpointChecked => _signalLockChecked;
+        public bool MidpointPassed => _signalLockOk;
+        public int CleanMoves => _cleanCount;
+        public int TasteMoves => _dialectCleans;
+        public int BassClashes => _bassConflicts;
+        public bool BossDropHeard => _hadDrop;
+        public ScoreChange LastCueChange { get; private set; }
+        public int LastMixCount { get; private set; }
+        public int ArcMotion => _judge.ArcMotion;
+        public ScoreChange LastMixChange(int index) => _applied[index];
 
         private void Score(MixSnapshot snapshot)
         {
+            FloorCall.Hear(snapshot, _clock.GetPosition(snapshot.AudioTime), _clock.BarDuration);
             int count = _judge.Observe(snapshot, _applied);
+            LastMixCount = count;
             for (int i = 0; i < count; i++)
             {
                 ScoreKind kind = _applied[i].Kind;
@@ -707,7 +726,8 @@ namespace DeckRogue.Core.Run
                 }
                 else if (kind == ScoreKind.BassConflict)
                     _bassConflicts++;
-                else if (kind == ScoreKind.Drop)
+                else if (kind == ScoreKind.Drop &&
+                        (_club.PassRule != Act1PassRule.Finale || _elapsed >= _clubDuration * 0.5d))
                     _hadDrop = true;
                 else if (kind == ScoreKind.StaleGroove)
                     _hadStale = true;
@@ -775,8 +795,7 @@ namespace DeckRogue.Core.Run
         /// <summary>Same audible line as the arc's rise. An empty platter is not a mix.</summary>
         private static bool Heard(MixSnapshot snapshot)
         {
-            return (snapshot.DeckAPlaying && snapshot.GainA >= DeckActionDetector.AudibleGain)
-                || (snapshot.DeckBPlaying && snapshot.GainB >= DeckActionDetector.AudibleGain);
+            return FloorResponse.OnAir(snapshot, out _).Length != 0;
         }
 
         private static int DominantSide(MixSnapshot snapshot)
@@ -848,7 +867,13 @@ namespace DeckRogue.Core.Run
                 return;
             }
 
-            // Ordinary clubs win on the Hype number. Bosses still have to pass their rule and be heard.
+            if (FloorCall.Active)
+            {
+                Finish(SetOutcome.Lose, ReasonFloorCall, RunPhase.FinalResult);
+                return;
+            }
+
+            // Bosses have their own setpiece instead of ordinary floor invitations.
             if (_club.IsBoss)
             {
                 string specialFail;
@@ -922,7 +947,7 @@ namespace DeckRogue.Core.Run
                         return false;
                     }
 
-                    if (!_hadDrop || _cueReadyHonorCount < 1)
+                    if (!_hadDrop)
                     {
                         failReason = ReasonSignalSurge;
                         return false;
@@ -955,7 +980,7 @@ namespace DeckRogue.Core.Run
                         return false;
                     }
 
-                    if (!_hadDrop || _cueReadyHonorCount < 1)
+                    if (_cleanCount < 2 || _bassConflicts > 1)
                     {
                         failReason = ReasonThroneSurge;
                         return false;

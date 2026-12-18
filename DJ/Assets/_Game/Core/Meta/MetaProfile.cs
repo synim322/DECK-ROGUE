@@ -46,6 +46,16 @@ namespace DeckRogue.Core.Meta
             }
         }
 
+        public string NextBoothLayer()
+        {
+            // A suggested path, not a forced grind; specialists may take another layer first.
+            if (!Owns(DeckCatalog.FilterId)) return DeckCatalog.FilterId;
+            if (!Owns(DeckCatalog.StemsId)) return DeckCatalog.StemsId;
+            if (!Owns(DeckCatalog.LoopId)) return DeckCatalog.LoopId;
+            if (!Owns(DeckCatalog.CueId)) return DeckCatalog.CueId;
+            return Owns(DeckCatalog.HardCutId) ? "" : DeckCatalog.HardCutId;
+        }
+
         public bool HasPurchasePrerequisites(string id)
         {
             return id != DeckCatalog.HardCutId || (Owns(DeckCatalog.FilterId)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using DeckRogue.Core;
 using DeckRogue.Core.Run;
+using DeckRogue.Core.Scoring;
 
 namespace DeckRogue.Core.Save
 {
@@ -37,6 +38,12 @@ namespace DeckRogue.Core.Save
         public List<string> OfferedTrackIds { get; set; }
 
         public string ChosenTrackId { get; set; }
+
+        public FloorRequests.State FloorCallState { get; set; }
+
+        public FloorResponse.History FloorHistory { get; set; }
+
+        public int DialectCleans { get; set; }
 
         public int CleanCount { get; set; }
 
@@ -104,6 +111,9 @@ namespace DeckRogue.Core.Save
             copy.Reputation = Reputation;
             copy.ChosenTrackId = ChosenTrackId ?? "";
             copy.CleanCount = CleanCount;
+            copy.DialectCleans = DialectCleans;
+            copy.FloorHistory = FloorHistory?.Copy();
+            copy.FloorCallState = FloorCallState?.Copy();
             copy.BassConflicts = BassConflicts;
             copy.CleanPrepCount = CleanPrepCount;
             copy.CueReadyHonorCount = CueReadyHonorCount;
