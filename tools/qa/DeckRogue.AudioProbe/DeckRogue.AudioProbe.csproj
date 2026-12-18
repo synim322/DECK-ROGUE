@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <LangVersion>9.0</LangVersion>
+    <CheckoutRoot Condition="'$(CheckoutRoot)' == ''">$(MSBuildProjectDirectory)/../../..</CheckoutRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(CheckoutRoot)/DJ/Assets/_Game/Core/**/*.cs" />
+    <Compile Include="$(CheckoutRoot)/DJ/Assets/_Game/Audio/NativeUnityAudioBackend.cs" />
+  </ItemGroup>
+</Project>
