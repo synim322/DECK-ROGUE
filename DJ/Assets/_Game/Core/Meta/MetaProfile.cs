@@ -40,9 +40,7 @@ namespace DeckRogue.Core.Meta
         {
             get
             {
-                return DeckKit.Union(
-                    DeckKit.Stacked(_document.OwnedDeckIds),
-                    DeckKit.For(_document.EquippedDeckId));
+                return DeckKit.Stacked(_document.OwnedDeckIds);
             }
         }
 
@@ -64,8 +62,10 @@ namespace DeckRogue.Core.Meta
 
         public bool Owns(string id)
         {
-            return Contains(_document.OwnedDeckIds, id) || Contains(_document.OwnedItemIds, id)
-                || (DeckCatalog.IsDeck(id) && Contains(_document.OwnedDeckIds, DeckCatalog.HardCutId));
+            if (id == DeckCatalog.StarterId) return true;
+            if (DeckCatalog.IsDeck(id))
+                return Contains(_document.OwnedDeckIds, id) || Contains(_document.OwnedDeckIds, DeckCatalog.HardCutId);
+            return DeckCatalog.IsItem(id) && Contains(_document.OwnedItemIds, id);
         }
 
         /// <summary>

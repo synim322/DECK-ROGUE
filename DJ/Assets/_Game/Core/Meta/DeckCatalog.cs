@@ -17,12 +17,22 @@ namespace DeckRogue.Core.Meta
         public const string SpareLeashId = "gear_spare_leash";
 
         public const int StarterPrice = 0;
-        public const int FilterPrice = 60;
-        public const int StemsPrice = 120;
-        public const int LoopPrice = 180;
-        public const int CuePrice = 260;
-        public const int HardCutPrice = 340;
+        public const int FilterPrice = 45;
+        public const int StemsPrice = 55;
+        public const int LoopPrice = 62;
+        public const int CuePrice = 78;
+        public const int HardCutPrice = 105;
         public const int SpareLeashPrice = 40;
+
+        public static string DisplayName(string id)
+        {
+            if (id == FilterId) return Locale.Pick("Cut", "Срез");
+            if (id == StemsId) return Locale.Pick("Strips", "Полосы");
+            if (id == LoopId) return Locale.Pick("Latch", "Засов");
+            if (id == CueId) return Locale.Pick("Ear", "Ухо");
+            if (id == HardCutId) return Locale.Pick("Knife", "Нож");
+            return Locale.Pick("Rough", "Черновая");
+        }
 
         public static bool IsDeck(string id)
         {

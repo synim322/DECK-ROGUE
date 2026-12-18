@@ -27,6 +27,12 @@ namespace DeckRogue.Core.Audio
                 return;
             }
 
+            if (position == 0.5d)
+            {
+                gainA = gainB = Math.Sqrt(0.5d);
+                return;
+            }
+
             double angle = Math.PI * position * 0.5d;
             gainA = Math.Cos(angle);
             gainB = Math.Sin(angle);

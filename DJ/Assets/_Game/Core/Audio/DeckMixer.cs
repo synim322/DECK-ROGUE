@@ -45,32 +45,94 @@ namespace DeckRogue.Core.Audio
             return trim;
         }
 
+        public readonly struct DeckProgram
+        {
+            public readonly double Gain, Low, Perc, Music, Filter;
+            public DeckProgram(double gain, double low, double perc, double music, double filter)
+            { Gain = gain; Low = low; Perc = perc; Music = music; Filter = filter; }
+            public double AudibleLow => Gain * Low;
+            public double Weight => Gain * Math.Max(Low, Math.Max(Perc, Music));
+        }
+
         public readonly struct ProgramMix
         {
-            public readonly double Bass, Perc, Music, Balance, Level;
-            public ProgramMix(double bass, double perc, double music, double balance)
-            { Bass = bass; Perc = perc; Music = music; Balance = balance; Level = Math.Max(bass, Math.Max(perc, music)); }
+            public readonly double Bass, Perc, Music, Balance, Level, CircuitAmount;
+            public readonly DeckProgram A, B;
+
+            public ProgramMix(DeckProgram a, DeckProgram b, double circuitAmount)
+            {
+                A = a; B = b; CircuitAmount = circuitAmount;
+                // Approximate spectral levels for the live pose/meter; not sample analysis.
+                Bass = Power(a.AudibleLow * (1d - 0.18d * a.Filter), b.AudibleLow * (1d - 0.18d * b.Filter));
+                Perc = Power(a.Gain * a.Perc * (1d - 0.92d * a.Filter), b.Gain * b.Perc * (1d - 0.92d * b.Filter));
+                Music = Power(a.Gain * a.Music * (1d - 0.75d * a.Filter), b.Gain * b.Music * (1d - 0.75d * b.Filter));
+                double sum = a.Weight + b.Weight;
+                Balance = sum <= 0.0001d ? 0d : (b.Weight - a.Weight) / sum;
+                Level = Math.Max(Bass, Math.Max(Perc, Music));
+            }
+
+            public DeckProgram For(DeckId deck) => deck == DeckId.A ? A : B;
         }
 
-        // Continuous, score-independent pose weights. This estimates the instrument
-        // buses after fader, mute, trim, cut articulation and LPF; not PCM analysis.
-        public ProgramMix DescribeProgram(bool playingA, bool playingB, double audioTime)
+        public ConsoleCircuit Circuit { get; set; }
+        public void CancelArticulation() { _cutDeck = -1; }
+
+        /// <summary>
+        /// Common source for audio targets, visual program bands and heard score inputs.
+        /// beatPhase is relative to the music grid; shortLoop flags mean the DSP swap actually landed.
+        /// </summary>
+        public ProgramMix DescribeProgram(bool playingA, bool playingB, double audioTime,
+            bool shortLoopA = false, bool shortLoopB = false, double beatPhase = 0d)
         {
-            ReadBus(DeckId.A, playingA, audioTime, out double lowA, out double percA, out double musicA);
-            ReadBus(DeckId.B, playingB, audioTime, out double lowB, out double percB, out double musicB);
-            double a = Math.Max(lowA, Math.Max(percA, musicA)), b = Math.Max(lowB, Math.Max(percB, musicB));
-            double sum = a + b;
-            return new ProgramMix(Power(lowA, lowB), Power(percA, percB), Power(musicA, musicB),
-                sum <= 0.0001d ? 0d : (b - a) / sum);
+            double ga = playingA ? DeckGain(DeckId.A) : 0d;
+            double gb = playingB ? DeckGain(DeckId.B) : 0d;
+            double overlap = Circuit == ConsoleCircuit.Dry ? 0d : ConsoleVoice.Overlap(_position,
+                ga * Math.Max(_bassKilled[0] ? 0d : 1d, Math.Max(_percTrim[0], _musicTrim[0])),
+                gb * Math.Max(_bassKilled[1] ? 0d : 1d, Math.Max(_percTrim[1], _musicTrim[1])));
+            double shape = overlap;
+            if (Circuit == ConsoleCircuit.Knife && overlap > 0d)
+            {
+                double curve = ConsoleVoice.KnifeThrow(_position, overlap);
+                EqualPowerCrossfade.Evaluate(curve, out ga, out gb);
+                ga *= _line[0]; gb *= _line[1];
+                shape = Math.Min(1d, Math.Abs(curve - _position) * 10d);
+            }
+            if (Circuit == ConsoleCircuit.Latch && !shortLoopA && !shortLoopB) shape = 0d;
+
+            return new ProgramMix(ReadBus(DeckId.A, ga, overlap, shortLoopA, audioTime, beatPhase),
+                ReadBus(DeckId.B, gb, overlap, shortLoopB, audioTime, beatPhase), shape);
         }
 
-        private void ReadBus(DeckId deck, bool playing, double time, out double bass, out double perc, out double music)
+        private DeckProgram ReadBus(DeckId deck, double gain, double blend, bool shortLoop, double time, double beatPhase)
         {
-            double gain = playing ? DeckGain(deck) : 0d;
             double closed = FilterAmount(deck);
-            bass = gain * ProgramTrim(deck, StemId.Low, time) * (1d - 0.18d * closed);
-            perc = gain * ProgramTrim(deck, StemId.Perc, time) * (1d - 0.92d * closed);
-            music = gain * ProgramTrim(deck, StemId.Music, time) * (1d - 0.75d * closed);
+            double low = ProgramTrim(deck, StemId.Low, time);
+            double perc = ProgramTrim(deck, StemId.Perc, time);
+            double music = ProgramTrim(deck, StemId.Music, time);
+            bool b = deck == DeckId.B;
+            switch (Circuit)
+            {
+                case ConsoleCircuit.Cut:
+                    double contour = blend * (0.35d + 0.35d * (b ? 1d - _position : _position));
+                    closed += (1d - closed) * contour; // fully closed stays closed
+                    // A resonant LPF alone can boost material just below the cutoff.
+                    // Give the top-heavy buses real passive attenuation during the blend.
+                    perc *= 1d - blend * 0.30d;
+                    music *= 1d - blend * 0.28d;
+                    break;
+                case ConsoleCircuit.Strips:
+                    if (b) perc *= 1d - blend * 0.57d;
+                    else music *= 1d - blend * 0.57d;
+                    break;
+                case ConsoleCircuit.Latch:
+                    if (shortLoop && beatPhase >= 0.50d && beatPhase < 0.78d)
+                    { perc *= 1d - blend * 0.61d; music *= 1d - blend * 0.75d; }
+                    break;
+                case ConsoleCircuit.Ear:
+                    gain *= 1d - blend * 0.28d;
+                    break;
+            }
+            return new DeckProgram(gain, low, perc, music, closed);
         }
 
         private static double Power(double a, double b) => Math.Min(1d, Math.Sqrt(a * a + b * b));
