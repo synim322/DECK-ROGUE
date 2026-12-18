@@ -10,6 +10,7 @@ namespace DeckRogue.Client
         private readonly GameObject _root;
         private readonly Transform _plaque;
         private readonly Text _status;
+        private readonly Text _handsHelp;
         private readonly System.Action _onContinue;
         private readonly System.Action _onSave;
         private readonly System.Action _onMainMenu;
@@ -77,6 +78,13 @@ namespace DeckRogue.Client
                 new Vector2(0.10f, 0.63f),
                 new Vector2(0.90f, 0.70f));
 
+            _handsHelp = ShellUi.Label(_plaque, "HandsHelp", "", 15, TextAnchor.MiddleCenter, Ink,
+                new Vector2(0.06f, 0.83f), new Vector2(0.94f, 0.99f));
+            _handsHelp.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _handsHelp.resizeTextForBestFit = true;
+            _handsHelp.resizeTextMinSize = 10;
+            _handsHelp.resizeTextMaxSize = 15;
+
             Button continueButton = ShellUi.Button(
                 _plaque,
                 "Continue",
@@ -125,6 +133,11 @@ namespace DeckRogue.Client
                     if (_onMainMenu != null)
                         _onMainMenu();
                 });
+        }
+
+        public void SetHandsHelp(string text)
+        {
+            _handsHelp.text = text ?? "";
         }
 
         public void SetStatus(string text)
