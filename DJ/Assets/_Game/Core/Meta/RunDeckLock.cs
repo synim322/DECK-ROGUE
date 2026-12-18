@@ -6,7 +6,7 @@ namespace DeckRogue.Core.Meta
     /// <summary>
     /// Deck worn at the moment a run starts. Later edits to the save do not move this copy.
     /// An unknown equipped id resolves as <see cref="DeckCatalog.StarterId"/>.
-    /// The kit keeps every owned layer, plus the layer of the deck worn.
+    /// The kit keeps every owned layer. A worn/checkpoint id is not an entitlement.
     /// </summary>
     public sealed class RunDeckLock
     {
@@ -14,7 +14,7 @@ namespace DeckRogue.Core.Meta
         {
             string worn = Resolve(document);
             DeckId = worn;
-            Kit = DeckKit.Union(DeckKit.Stacked(document.OwnedDeckIds), DeckKit.For(worn));
+            Kit = DeckKit.Stacked(document.OwnedDeckIds);
         }
 
         /// <summary>
@@ -30,22 +30,17 @@ namespace DeckRogue.Core.Meta
         /// <summary>
         /// Console for this club visit. The deck worn in the shop wins, including a purchase
         /// made while the night was parked. The checkpoint id is only a fallback when the hub
-        /// has no real deck. Owned layers stay on the kit with the worn deck.
+        /// has no valid owned deck. The checkpoint must also be owned.
         /// </summary>
         public static RunDeckLock ForVisit(SaveGameDocument document, string checkpointDeckId)
         {
             if (document == null)
                 throw new ArgumentNullException(nameof(document));
 
-            string worn;
-            if (DeckCatalog.IsDeck(document.EquippedDeckId))
-                worn = document.EquippedDeckId;
-            else if (DeckCatalog.IsDeck(checkpointDeckId))
-                worn = checkpointDeckId;
-            else
-                worn = DeckCatalog.StarterId;
-
-            DeckKit kit = DeckKit.Union(DeckKit.Stacked(document.OwnedDeckIds), DeckKit.For(worn));
+            var wallet = new MetaProfile(document);
+            string worn = CanWear(wallet, document.EquippedDeckId) ? document.EquippedDeckId
+                : CanWear(wallet, checkpointDeckId) ? checkpointDeckId : DeckCatalog.StarterId;
+            DeckKit kit = DeckKit.Stacked(document.OwnedDeckIds);
             return new RunDeckLock(worn, kit);
         }
 
@@ -61,8 +56,10 @@ namespace DeckRogue.Core.Meta
                 throw new ArgumentNullException(nameof(document));
 
             string equipped = document.EquippedDeckId;
-            return DeckCatalog.IsDeck(equipped) ? equipped : DeckCatalog.StarterId;
+            return CanWear(new MetaProfile(document), equipped) ? equipped : DeckCatalog.StarterId;
         }
+
+        private static bool CanWear(MetaProfile profile, string id) => DeckCatalog.IsDeck(id) && profile.Owns(id);
 
         public string DeckId { get; }
 

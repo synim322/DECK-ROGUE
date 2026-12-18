@@ -147,6 +147,17 @@ namespace DeckRogue.Core.Save
                 CopyMeta(loaded, result);
             }
 
+            var ownership = new MetaProfile(result);
+            if (DeckCatalog.IsDeck(loaded.EquippedDeckId) && ownership.Owns(loaded.EquippedDeckId))
+                result.EquippedDeckId = loaded.EquippedDeckId;
+            else if (result.Checkpoint != null && DeckCatalog.IsDeck(result.Checkpoint.DeckId)
+                && ownership.Owns(result.Checkpoint.DeckId))
+                result.EquippedDeckId = result.Checkpoint.DeckId;
+            if (result.Checkpoint != null && (!DeckCatalog.IsDeck(result.Checkpoint.DeckId)
+                || !ownership.Owns(result.Checkpoint.DeckId)))
+                result.Checkpoint.DeckId = "";
+
+
             // v5 already had the old skippable coach marked done. The booth lesson
             // that cannot be skipped opens once for those saves.
             if (loaded.SchemaVersion < 6 && result.Settings != null)
@@ -238,8 +249,6 @@ namespace DeckRogue.Core.Save
                 result.OwnedDeckIds.Insert(0, DeckCatalog.StarterId);
             DedupeOrdinal(result.OwnedDeckIds);
 
-            if (!string.IsNullOrEmpty(loaded.EquippedDeckId))
-                result.EquippedDeckId = loaded.EquippedDeckId;
 
             if (loaded.OwnedItemIds != null)
                 CopyIds(loaded.OwnedItemIds, result.OwnedItemIds);

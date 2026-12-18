@@ -401,8 +401,8 @@ namespace DeckRogue.Core.Run
                     CoachSpotlight.Crossfader,
                     Locale.Pick("Bring it in", "Введи её"),
                     Locale.Pick(
-                        "Drag the fader until you hear it.",
-                        "Веди фейдер, пока её слышно."),
+                        "Slide the fader slowly. Listen for B entering the blend.",
+                        "Веди фейдер плавно. Услышь, как B входит в микс."),
                     Locale.Pick(
                         "Deck B is already what you hear.",
                         "Вторая пластинка уже слышна."),
@@ -428,8 +428,8 @@ namespace DeckRogue.Core.Run
                     CoachSpotlight.Filter,
                     Locale.Pick("Roll the filter", "Крути фильтр"),
                     Locale.Pick(
-                        "Drag FILTER. The top of this deck rolls off.",
-                        "Тяни ФИЛЬТР. Верх этой деки срежется."),
+                        "With A audible, drag FILTER. Listen to the hats fall away.",
+                        "На звучащей A потяни ФИЛЬТР. Услышь, как уходят тарелки."),
                     Locale.Pick(
                         "FILTER already moved.",
                         "ФИЛЬТР уже сдвинут."),
@@ -445,8 +445,8 @@ namespace DeckRogue.Core.Run
                     CoachSpotlight.Stems,
                     Locale.Pick("Trim the stems", "Подрежь полосы"),
                     Locale.Pick(
-                        "Drag PERC, MUSIC, or LINE.",
-                        "Потяни УДАР, МУЗЫКУ или ЛИНИЮ."),
+                        "With A audible, lower PERC. Hear the bass and melody without the hats, then bring them back.",
+                        "На звучащей A опусти УДАР. Услышь бас и мелодию без тарелок, затем верни их."),
                     Locale.Pick(
                         "A stem already moved.",
                         "Полоса уже сдвинута."),
@@ -462,8 +462,8 @@ namespace DeckRogue.Core.Run
                     CoachSpotlight.Loop,
                     Locale.Pick("Lock a loop", "Замкни петлю"),
                     Locale.Pick(
-                        "Press LOOP for a 1/2/4-bar repeat. 8 exits the loop.",
-                        "ПЕТЛЯ повторяет 1/2/4 такта. 8 — выход из петли."),
+                        "Cycle LOOP for a 1/2/4-bar repeat. At 8 bars the full phrase plays.",
+                        "Переключай ПЕТЛЮ на повтор 1/2/4 тактов. На 8 тактах звучит вся фраза."),
                     Locale.Pick(
                         "LOOP is already set.",
                         "ПЕТЛЯ уже стоит."),

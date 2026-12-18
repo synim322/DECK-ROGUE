@@ -82,8 +82,7 @@ namespace DeckRogue.Core.Run
                 dt = 0d;
             }
             _since = s.AudioTime;
-            double a = FloorResponse.AudibleWeight(s.DeckAPlaying, s.GainA, s.LowA, s.PercA, s.MusicA);
-            double b = FloorResponse.AudibleWeight(s.DeckBPlaying, s.GainB, s.LowB, s.PercB, s.MusicB);
+            double a = s.HeardA, b = s.HeardB;
             bool playing = Math.Max(a, b) >= 0.35d;
             int owner = s.LowA >= 0.35d && s.LowB < 0.25d ? 0 :
                 (s.LowB >= 0.35d && s.LowA < 0.25d ? 1 : -1);

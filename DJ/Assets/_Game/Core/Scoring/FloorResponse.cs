@@ -121,19 +121,19 @@ namespace DeckRogue.Core.Scoring
         {
             // A transport can run with all stems muted. Its queued start, filter or
             // loop must not score merely because the OTHER deck is filling the room.
-            bool a = s.DeckAPlaying && AudibleWeight(true, s.GainA, s.LowA, s.PercA, s.MusicA) >= MinimumProgramGain;
-            bool b = s.DeckBPlaying && AudibleWeight(true, s.GainB, s.LowB, s.PercB, s.MusicB) >= MinimumProgramGain;
+            bool a = s.HeardA >= MinimumProgramGain;
+            bool b = s.HeardB >= MinimumProgramGain;
             if (a == s.DeckAPlaying && b == s.DeckBPlaying) return s;
             return new MixSnapshot(s.AudioTime, s.Paused, a, b, a ? s.GainA : 0d, b ? s.GainB : 0d,
                 a ? s.LowA : 0d, b ? s.LowB : 0d, s.TrackA, s.TrackB, s.ClubMatch, s.FilterA, s.FilterB,
                 s.PercA, s.PercB, s.MusicA, s.MusicB, s.LoopBarsA, s.LoopBarsB, a && s.QuantizedStartA,
-                b && s.QuantizedStartB, s.ChannelA, s.ChannelB, a && s.LoopWrappedA, b && s.LoopWrappedB);
+                b && s.QuantizedStartB, s.ChannelA, s.ChannelB, a && s.LoopWrappedA, b && s.LoopWrappedB,
+                a ? s.OutputA : default(DeckMixer.DeckProgram), b ? s.OutputB : default(DeckMixer.DeckProgram));
         }
 
         public static string OnAir(MixSnapshot s, out bool sideB)
         {
-            double a = AudibleWeight(s.DeckAPlaying, s.GainA, s.LowA, s.PercA, s.MusicA);
-            double b = AudibleWeight(s.DeckBPlaying, s.GainB, s.LowB, s.PercB, s.MusicB);
+            double a = s.HeardA, b = s.HeardB;
             sideB = b >= a;
             if (s.Paused || Math.Max(a, b) < MinimumProgramGain) return "";
             return (sideB ? s.TrackB : s.TrackA) ?? "";
@@ -196,11 +196,11 @@ namespace DeckRogue.Core.Scoring
 
         private static int Texture(MixSnapshot s, bool b)
         {
-            double gain = b ? s.GainB : s.GainA;
-            if ((b ? s.FilterB : s.FilterA) > 0.62d) return 1; // closed / muffled
-            if ((b ? s.LowB : s.LowA) < gain * 0.25d) return 2; // low cleared
-            if ((b ? s.MusicB : s.MusicA) < 0.40d) return 3;  // percussion exposed
-            if ((b ? s.PercB : s.PercA) < 0.40d) return 4;    // pad exposed
+            DeckMixer.DeckProgram p = b ? s.OutputB : s.OutputA;
+            if (p.Filter > 0.62d) return 1; // closed / muffled
+            if (p.Low < 0.25d) return 2;    // low cleared
+            if (p.Music < 0.40d) return 3;  // percussion exposed
+            if (p.Perc < 0.40d) return 4;   // pad exposed
             if (s.GainA > 0.35d && s.GainB > 0.35d && s.DeckAPlaying && s.DeckBPlaying) return 5;
             return 0;
         }
