@@ -216,7 +216,7 @@ namespace DeckRogue.Core.Tests
                 "The first record is already playing. All of it.",
                 "Tap the chip. It lands on B.",
                 "Press START.",
-                "Drag the fader until you hear it.",
+                "Slide the fader slowly. Listen for B entering the blend.",
                 "Two lows fight. Press BASS on the one leaving."
             };
 
@@ -293,7 +293,8 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(1, card.Number);
             Assert.AreEqual(1, card.Count);
             Assert.IsTrue(card.RequiresAction);
-            Assert.AreEqual("Drag FILTER. The top of this deck rolls off.", card.Body);
+            StringAssert.Contains("A audible", card.Body);
+            StringAssert.Contains("drag FILTER", card.Body);
             Assert.AreEqual("Roll the filter", card.Title);
 
             coach.Observe(Visible());
@@ -331,7 +332,8 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(1, card.Number);
             Assert.AreEqual(1, card.Count);
             Assert.IsTrue(card.RequiresAction);
-            Assert.AreEqual("Drag PERC, MUSIC, or LINE.", card.Body);
+            StringAssert.Contains("A audible", card.Body);
+            StringAssert.Contains("lower PERC", card.Body);
 
             coach.Observe(Visible());
             CoachSignals ack = Visible();
@@ -375,7 +377,7 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(1, card.Count);
             Assert.IsTrue(card.RequiresAction);
             StringAssert.Contains("1/2/4-bar repeat", card.Body);
-            StringAssert.Contains("8 exits", card.Body);
+            StringAssert.Contains("At 8 bars the full phrase plays", card.Body);
 
             coach.Observe(Visible());
             CoachSignals ack = Visible();

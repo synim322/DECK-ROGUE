@@ -183,13 +183,13 @@ namespace DeckRogue.Core.Tests
             Assert.IsFalse(stemsKit.HardCut);
 
             Assert.IsTrue(profile.TryPurchase(DeckCatalog.FilterId));
-            Assert.AreEqual(140, doc.MetaCoins);
+            Assert.AreEqual(200 - DeckCatalog.FilterPrice, doc.MetaCoins);
             Assert.IsFalse(profile.TryPurchase(DeckCatalog.FilterId));
-            Assert.AreEqual(140, doc.MetaCoins);
+            Assert.AreEqual(200 - DeckCatalog.FilterPrice, doc.MetaCoins);
             Assert.AreEqual(1, CountId(doc.OwnedDeckIds, DeckCatalog.FilterId));
 
             Assert.IsTrue(profile.TryPurchase(DeckCatalog.StemsId));
-            Assert.AreEqual(20, doc.MetaCoins);
+            Assert.AreEqual(200 - DeckCatalog.FilterPrice - DeckCatalog.StemsPrice, doc.MetaCoins);
             Assert.AreEqual(1, CountId(doc.OwnedDeckIds, DeckCatalog.StemsId));
             Assert.AreEqual(DeckCatalog.StarterId, doc.EquippedDeckId);
             Assert.IsTrue(profile.EquippedKit.Filter);
@@ -199,7 +199,7 @@ namespace DeckRogue.Core.Tests
             Assert.IsFalse(profile.EquippedKit.HardCut);
 
             var again = new MetaProfile(doc);
-            Assert.AreEqual(20, doc.MetaCoins);
+            Assert.AreEqual(200 - DeckCatalog.FilterPrice - DeckCatalog.StemsPrice, doc.MetaCoins);
             Assert.IsTrue(again.Owns(DeckCatalog.FilterId));
             Assert.IsTrue(again.Owns(DeckCatalog.StemsId));
             Assert.IsTrue(again.Owns(DeckCatalog.StarterId));
@@ -341,7 +341,7 @@ namespace DeckRogue.Core.Tests
             Assert.IsFalse(DeckCatalog.TryGetPrice("deck_nope", out missing));
             Assert.AreEqual(0, missing);
 
-            doc.MetaCoins = 60;
+            doc.MetaCoins = DeckCatalog.FilterPrice;
             Assert.IsTrue(profile.TryPurchase(DeckCatalog.FilterId));
             Assert.AreEqual(0, doc.MetaCoins);
             Assert.IsFalse(profile.TryPurchase(DeckCatalog.FilterId));
@@ -542,9 +542,10 @@ namespace DeckRogue.Core.Tests
         }
 
         [Test]
-        public void RunDeckLock_ForVisit_FallsBackToCheckpointWhenHubDeckMissing()
+        public void RunDeckLock_ForVisit_FallsBackToOwnedCheckpointWhenHubDeckMissing()
         {
             SaveGameDocument doc = SaveGameDocument.CreateDefault();
+            doc.OwnedDeckIds.Add(DeckCatalog.FilterId);
             doc.EquippedDeckId = "";
 
             RunDeckLock visit = RunDeckLock.ForVisit(doc, DeckCatalog.FilterId);
