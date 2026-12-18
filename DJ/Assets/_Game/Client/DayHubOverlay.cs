@@ -19,6 +19,7 @@ namespace DeckRogue.Client
         public const string CanvasName = "DayHubCanvas";
 
         private static bool _shop;
+        private static GameObject _dayCanvas;
         private static Transform _betweenRoot;
         private static System.Action _betweenDone;
 
@@ -43,11 +44,12 @@ namespace DeckRogue.Client
 
         public static void Mount()
         {
-            if (GameObject.Find(CanvasName) != null)
-                return;
+            _dayCanvas = GameObject.Find(CanvasName);
+            if (_dayCanvas != null) return;
 
             ShellUi.EnsureEventSystem();
             Canvas canvas = ShellUi.CreateCanvas(CanvasName, 60);
+            _dayCanvas = canvas.gameObject;
             RebuildSheet(canvas.transform);
         }
 
@@ -81,6 +83,8 @@ namespace DeckRogue.Client
             if (canvas == null)
                 return;
             canvas.name = CanvasName + "_old";
+            _dayCanvas = null;
+            canvas.SetActive(false);
             Object.Destroy(canvas);
         }
 
@@ -119,6 +123,9 @@ namespace DeckRogue.Client
 
             RebuildSheet(canvas.transform);
         }
+
+        public static bool IsShowing => (_dayCanvas != null && _dayCanvas.activeInHierarchy)
+            || (_betweenRoot != null && _betweenRoot.gameObject.activeInHierarchy);
 
         /// <summary>
         /// Shop sheet on the booth, with no street behind it.
@@ -327,33 +334,33 @@ namespace DeckRogue.Client
             BuildChrome(root, doc, Locale.Pick("Gear", "Железо"), false);
 
             BuildDeckCard(
-                root, "CardStarter", Locale.Pick("Rough", "Черновая"),
-                DeckCatalog.BuffLine(DeckCatalog.StarterId), true, DeckCatalog.StarterPrice,
+                root, "CardStarter", DeckCatalog.DisplayName(DeckCatalog.StarterId),
+                ShopDeckLine(DeckCatalog.StarterId), true, DeckCatalog.StarterPrice,
                 new Vector2(0.03f, 0.66f), new Vector2(0.34f, 0.88f),
                 profile, doc, DeckCatalog.StarterId);
             BuildDeckCard(
-                root, "CardFilter", Locale.Pick("Cut", "Срез"),
-                DeckCatalog.BuffLine(DeckCatalog.FilterId), true, DeckCatalog.FilterPrice,
+                root, "CardFilter", DeckCatalog.DisplayName(DeckCatalog.FilterId),
+                ShopDeckLine(DeckCatalog.FilterId), true, DeckCatalog.FilterPrice,
                 new Vector2(0.35f, 0.66f), new Vector2(0.66f, 0.88f),
                 profile, doc, DeckCatalog.FilterId);
             BuildDeckCard(
-                root, "CardStems", Locale.Pick("Strips", "Полосы"),
-                DeckCatalog.BuffLine(DeckCatalog.StemsId), true, DeckCatalog.StemsPrice,
+                root, "CardStems", DeckCatalog.DisplayName(DeckCatalog.StemsId),
+                ShopDeckLine(DeckCatalog.StemsId), true, DeckCatalog.StemsPrice,
                 new Vector2(0.67f, 0.66f), new Vector2(0.97f, 0.88f),
                 profile, doc, DeckCatalog.StemsId);
             BuildDeckCard(
-                root, "CardLoop", Locale.Pick("Latch", "Засов"),
-                DeckCatalog.BuffLine(DeckCatalog.LoopId), true, DeckCatalog.LoopPrice,
+                root, "CardLoop", DeckCatalog.DisplayName(DeckCatalog.LoopId),
+                ShopDeckLine(DeckCatalog.LoopId), true, DeckCatalog.LoopPrice,
                 new Vector2(0.03f, 0.42f), new Vector2(0.34f, 0.64f),
                 profile, doc, DeckCatalog.LoopId);
             BuildDeckCard(
-                root, "CardCue", Locale.Pick("Ear", "Ухо"),
-                DeckCatalog.BuffLine(DeckCatalog.CueId), true, DeckCatalog.CuePrice,
+                root, "CardCue", DeckCatalog.DisplayName(DeckCatalog.CueId),
+                ShopDeckLine(DeckCatalog.CueId), true, DeckCatalog.CuePrice,
                 new Vector2(0.35f, 0.42f), new Vector2(0.66f, 0.64f),
                 profile, doc, DeckCatalog.CueId);
             BuildDeckCard(
-                root, "CardHardCut", Locale.Pick("Knife", "Нож"),
-                DeckCatalog.BuffLine(DeckCatalog.HardCutId), true, DeckCatalog.HardCutPrice,
+                root, "CardHardCut", DeckCatalog.DisplayName(DeckCatalog.HardCutId),
+                ShopDeckLine(DeckCatalog.HardCutId), true, DeckCatalog.HardCutPrice,
                 new Vector2(0.67f, 0.42f), new Vector2(0.97f, 0.64f),
                 profile, doc, DeckCatalog.HardCutId);
             ShellUi.Panel(
@@ -597,6 +604,21 @@ namespace DeckRogue.Client
             BuildDeckAction(face, profile, doc, id);
         }
 
+        private static string ShopDeckLine(string id)
+        {
+            if (id == DeckCatalog.StarterId)
+                return Locale.Pick("Dry crossfade · LOW · all installed controls stay", "Чистый фейдер · LOW · купленные ручки остаются");
+            if (id == DeckCatalog.FilterId)
+                return Locale.Pick("FILTER · softens the highs during a blend", "ФИЛЬТР · смягчает верх при сведении");
+            if (id == DeckCatalog.StemsId)
+                return Locale.Pick("PERC / MUSIC / LINE · blend drums A, melody B", "УДАР / МУЗЫКА / ЛИНИЯ · при сведении удар A, мелодия B");
+            if (id == DeckCatalog.LoopId)
+                return Locale.Pick("LOOP 1/2/4 bars · pulses the tops of a short loop during a blend", "ПЕТЛЯ 1/2/4 · пульсирует верхом короткой петли при сведении");
+            if (id == DeckCatalog.CueId)
+                return Locale.Pick("CUE on the quiet deck · headroom for two loud records", "КЬЮ тихой деки · запас громкости при сведении");
+            return Locale.Pick("CUT chops the tops · tighter crossfader curve", "CUT режет верх · более резкая кривая фейдера");
+        }
+
         private static void BuildDeckAction(Transform parent, MetaProfile profile, SaveGameDocument doc, string id)
         {
             var min = new Vector2(0.08f, 0.05f);
@@ -611,7 +633,8 @@ namespace DeckRogue.Client
 
             if (owned)
             {
-                ShellUi.Label(parent, "State", Locale.Pick("Installed", "Стоит"), 22, TextAnchor.MiddleCenter, DayLightPalette.Paper, min, max);
+                ShellUi.Button(parent, "Equip", Locale.Pick("Select sound", "Выбрать звук"),
+                    19, min, max, DayLightPalette.Plate, DayLightPalette.Paper, () => Wear(id));
                 return;
             }
 
@@ -784,6 +807,14 @@ namespace DeckRogue.Client
                 return;
             if (DeckCatalog.IsDeck(id))
                 profile.TryEquip(id);
+            save.Flush(SaveFlushTrigger.MetaWalletChanged);
+            PaintShopOrStreet();
+        }
+
+        private static void Wear(string id)
+        {
+            GameSaveService save = GameSaveService.Ensure();
+            if (save.Document == null || !new MetaProfile(save.Document).TryEquip(id)) return;
             save.Flush(SaveFlushTrigger.MetaWalletChanged);
             PaintShopOrStreet();
         }
