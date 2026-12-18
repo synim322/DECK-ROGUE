@@ -144,7 +144,11 @@ def render(k):
     # The break is an actual breath even with an echo send open; preserve the PERC timing cue.
     i=DROPS[k]*RATE*2; l=int(.12*RATE); ramp=np.linspace(1,.03,l)
     low[i-l:i]*=ramp; mu[i-l:i]*=ramp[:,None]
-    fade=np.ones(N); fade[:76]=np.linspace(0,1,76); fade[-384:]=np.linspace(1,0,384)
+    # Match the full crate's 1/2/4-bar slice edges. The composition stays unchanged.
+    bar_window=np.ones(N//8)
+    bar_window[:68]=np.linspace(0,1,68)
+    bar_window[-260:]=np.linspace(1,0,260)
+    fade=np.tile(bar_window,8)
     low*=fade; pc*=fade; mu*=fade[:,None]
     mx=(low+pc)[:,None]+mu; gain=min(1,.663/np.max(abs(mx)))
     # QA measured the existing shipping crate at -20.95 median integrated LUFS.
