@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DeckRogue.Core.Audio;
+using DeckRogue.Core.Meta;
 using DeckRogue.Core.Music;
 using DeckRogue.Core.Save;
 using DeckRogue.Core.Scoring;
@@ -143,6 +144,8 @@ namespace DeckRogue.Core.Run
         private Act1ClubDefinition _club;
         private double _clubDuration;
         private SetJudge _judge;
+        private bool _handsBound;
+        private DeckKit _hands;
         private RunPhase _phase;
         private SetOutcome _outcome;
         private string _reason;
@@ -400,6 +403,13 @@ namespace DeckRogue.Core.Run
         /// <returns>How many events were newly applied this call.</returns>
         public int ApplyDeckReactions(MixSnapshot snapshot, DeckReactionCues cues)
         {
+            return ApplyDeckReactions(snapshot, cues, out _, out _);
+        }
+
+        public int ApplyDeckReactions(MixSnapshot snapshot, DeckReactionCues cues, out bool honored, out bool prepped)
+        {
+            honored = false;
+            prepped = false;
             if (_phase != RunPhase.Performing)
                 return 0;
             if (double.IsNaN(snapshot.AudioTime) || double.IsInfinity(snapshot.AudioTime))
@@ -416,20 +426,41 @@ namespace DeckRogue.Core.Run
                 applied++;
                 ScoreKind kind = scoreEvent.Kind;
                 if (kind == ScoreKind.CueReadyHonor)
+                {
                     _cueReadyHonorCount++;
+                    honored = true;
+                }
                 else if (kind == ScoreKind.CleanPrepTransition)
+                {
                     _cleanPrepCount++;
+                    prepped = true;
+                }
             }
 
             CloseIfNeeded();
             return applied;
         }
 
+        public void BindHands(DeckKit kit)
+        {
+            _handsBound = true;
+            _hands = kit;
+            _judge.BindHands(kit);
+        }
+
+        private SetJudge NewJudge()
+        {
+            var judge = new SetJudge(_clock);
+            if (_handsBound)
+                judge.BindHands(_hands);
+            return judge;
+        }
+
         public void Reset(int seed)
         {
             _seed = seed;
             _route = Act1Route.Build(seed);
-            _judge = new SetJudge(_clock);
+            _judge = NewJudge();
             _crate.ResetToMvp();
             // Meta unlocks persist across run Reset (GDD: meta does not roll back on lose).
             OpenClub(0, keepReputation: false);
@@ -495,7 +526,7 @@ namespace DeckRogue.Core.Run
                 return false;
 
             _crate.ReplaceFrom(checkpoint.CrateTrackIds);
-            _judge = new SetJudge(_clock);
+            _judge = NewJudge();
             OpenClub(checkpoint.ClubIndex, keepReputation: false);
             _judge.RestoreSet(checkpoint.Hype, checkpoint.Combo, checkpoint.Reputation);
 
@@ -548,7 +579,7 @@ namespace DeckRogue.Core.Run
                 _judge.BeginNextSet(OpeningHype(_club, index));
             else
             {
-                _judge = new SetJudge(_clock);
+                _judge = NewJudge();
                 double open = OpeningHype(_club, index);
                 if (Math.Abs(open - HypeSystem.StartingHype) > 1e-9d)
                     _judge.BeginNextSet(open);

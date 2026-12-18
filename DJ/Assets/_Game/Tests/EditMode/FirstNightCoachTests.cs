@@ -1,3 +1,4 @@
+using DeckRogue.Core;
 using DeckRogue.Core.Meta;
 using DeckRogue.Core.Run;
 using NUnit.Framework;
@@ -6,12 +7,19 @@ namespace DeckRogue.Core.Tests
 {
     public sealed class FirstNightCoachTests
     {
+        [SetUp]
+        public void English()
+        {
+            Locale.Set(Locale.English);
+        }
+
         [Test]
         public void Story_HoldsTheLesson()
         {
             FirstNightCoach coach = new FirstNightCoach();
             CoachSignals signals = Visible();
             signals.StoryOpen = true;
+            signals.Listened = true;
             signals.Performing = true;
             signals.PreClub = false;
 
@@ -20,47 +28,54 @@ namespace DeckRogue.Core.Tests
 
             CoachCard card;
             Assert.IsTrue(coach.TryGetCard(out card));
-            Assert.AreEqual(CoachSpotlight.StartSet, card.Spotlight);
+            Assert.AreEqual(CoachSpotlight.DeckAStart, card.Spotlight);
             Assert.IsFalse(coach.IsFinished);
-        }
-
-        [Test]
-        public void StartSet_AdvancesWhenTheNightBegins()
-        {
-            FirstNightCoach coach = new FirstNightCoach();
-            coach.Observe(Visible());
-
-            CoachSignals live = Visible();
-            live.PreClub = false;
-            live.Performing = true;
-            coach.Observe(live);
-
-            CoachCard card;
-            Assert.IsTrue(coach.TryGetCard(out card));
-            Assert.AreEqual(CoachSpotlight.Crate, card.Spotlight);
         }
 
         [Test]
         public void AlreadyDone_StaysUntilDismissed()
         {
             FirstNightCoach coach = new FirstNightCoach();
+            CoachSignals listened = Visible();
+            listened.Listened = true;
+            coach.Observe(listened);
+
+            CoachCard card;
+            Assert.IsTrue(coach.TryGetCard(out card));
+            Assert.AreEqual(CoachSpotlight.DeckAStart, card.Spotlight);
+            Assert.IsFalse(card.RequiresAction);
+            Assert.AreEqual("The first record is already playing. All of it.", card.Body);
+
+            coach.Observe(listened);
+            Assert.IsTrue(coach.TryGetCard(out card));
+            Assert.AreEqual(CoachSpotlight.DeckAStart, card.Spotlight);
+
+            listened.Acknowledged = true;
+            coach.Observe(listened);
+            Assert.IsTrue(coach.TryGetCard(out card));
+            Assert.AreEqual(CoachSpotlight.Crate, card.Spotlight);
+        }
+
+        [Test]
+        public void Listen_ClosesOnListened_NotOnDeckALive()
+        {
+            FirstNightCoach coach = new FirstNightCoach();
+            coach.Observe(Visible());
+
             CoachSignals live = Visible();
-            live.PreClub = false;
-            live.Performing = true;
+            live.DeckALive = true;
+            live.Acknowledged = true;
             coach.Observe(live);
 
             CoachCard card;
             Assert.IsTrue(coach.TryGetCard(out card));
-            Assert.AreEqual(CoachSpotlight.StartSet, card.Spotlight);
-            Assert.IsFalse(card.RequiresAction);
-            StringAssert.Contains("already running", card.Body);
+            Assert.AreEqual(CoachSpotlight.DeckAStart, card.Spotlight);
+            Assert.IsTrue(card.RequiresAction);
+            Assert.IsFalse(coach.IsFinished);
 
-            coach.Observe(live);
-            Assert.IsTrue(coach.TryGetCard(out card));
-            Assert.AreEqual(CoachSpotlight.StartSet, card.Spotlight);
-
-            live.Acknowledged = true;
-            coach.Observe(live);
+            CoachSignals listened = Visible();
+            listened.Listened = true;
+            coach.Observe(listened);
             Assert.IsTrue(coach.TryGetCard(out card));
             Assert.AreEqual(CoachSpotlight.Crate, card.Spotlight);
         }
@@ -84,9 +99,15 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(CoachSpotlight.Crossfader, card.Spotlight);
 
             parked.Crossfader = 0.6f;
+            parked.DeckBLive = true;
             coach.Observe(parked);
             Assert.IsTrue(coach.TryGetCard(out card));
-            Assert.AreEqual(CoachSpotlight.DeckBStart, card.Spotlight);
+            Assert.AreEqual(CoachSpotlight.Crossfader, card.Spotlight);
+
+            parked.DeckBHeard = true;
+            coach.Observe(parked);
+            Assert.IsTrue(coach.TryGetCard(out card));
+            Assert.AreEqual(CoachSpotlight.Bass, card.Spotlight);
         }
 
         [Test]
@@ -101,40 +122,11 @@ namespace DeckRogue.Core.Tests
 
             CoachCard card;
             Assert.IsTrue(coach.TryGetCard(out card));
-            Assert.AreEqual(CoachSpotlight.StartSet, card.Spotlight);
+            Assert.AreEqual(CoachSpotlight.DeckAStart, card.Spotlight);
 
             coach.Observe(hidden);
             Assert.IsTrue(coach.TryGetCard(out card));
             Assert.AreEqual(CoachSpotlight.Crate, card.Spotlight);
-        }
-
-        [Test]
-        public void Pause_CompletesWhenTheMenuOpens()
-        {
-            FirstNightCoach coach = new FirstNightCoach();
-            AckUntil(coach, CoachSpotlight.Pause);
-            coach.Observe(Visible());
-
-            CoachCard card;
-            Assert.IsTrue(coach.TryGetCard(out card));
-            Assert.AreEqual(CoachSpotlight.Pause, card.Spotlight);
-            Assert.IsTrue(card.RequiresAction);
-
-            CoachSignals ack = Visible();
-            ack.Acknowledged = true;
-            coach.Observe(ack);
-            Assert.IsTrue(coach.TryGetCard(out card));
-            Assert.AreEqual(CoachSpotlight.Pause, card.Spotlight);
-            Assert.IsFalse(coach.IsFinished);
-
-            CoachSignals paused = Visible();
-            paused.Paused = true;
-            coach.Observe(paused);
-            Assert.IsTrue(coach.TryGetCard(out card));
-            Assert.AreEqual(CoachSpotlight.Pause, card.Spotlight);
-
-            coach.Observe(Visible());
-            Assert.IsTrue(coach.IsFinished);
         }
 
         [Test]
@@ -173,7 +165,7 @@ namespace DeckRogue.Core.Tests
             CoachSignals hidden = Visible();
             hidden.SpotlightVisible = false;
 
-            for (int step = 0; step < 8; step++)
+            for (int step = 0; step < 5; step++)
             {
                 for (int i = 0; i < FirstNightCoach.MissingSpotlightLimit; i++)
                     coach.Observe(hidden);
@@ -195,7 +187,7 @@ namespace DeckRogue.Core.Tests
             Assert.IsTrue(coach.WasShown);
             CoachCard card;
             Assert.IsTrue(coach.TryGetCard(out card));
-            Assert.AreEqual(CoachSpotlight.StartSet, card.Spotlight);
+            Assert.AreEqual(CoachSpotlight.DeckAStart, card.Spotlight);
             Assert.IsTrue(card.RequiresAction);
         }
 
@@ -205,14 +197,27 @@ namespace DeckRogue.Core.Tests
             FirstNightCoach coach = new FirstNightCoach();
             CoachSpotlight[] order =
             {
-                CoachSpotlight.StartSet,
-                CoachSpotlight.Crate,
                 CoachSpotlight.DeckAStart,
-                CoachSpotlight.Crossfader,
+                CoachSpotlight.Crate,
                 CoachSpotlight.DeckBStart,
-                CoachSpotlight.Bass,
-                CoachSpotlight.Hype,
-                CoachSpotlight.Pause
+                CoachSpotlight.Crossfader,
+                CoachSpotlight.Bass
+            };
+            string[] titles =
+            {
+                "Listen",
+                "Pick the second",
+                "Start B",
+                "Bring it in",
+                "One low end"
+            };
+            string[] bodies =
+            {
+                "The first record is already playing. All of it.",
+                "Tap the chip. It lands on B.",
+                "Press START.",
+                "Drag the fader until you hear it.",
+                "Two lows fight. Press BASS on the one leaving."
             };
 
             for (int i = 0; i < order.Length; i++)
@@ -220,7 +225,9 @@ namespace DeckRogue.Core.Tests
                 CoachCard card;
                 Assert.IsTrue(coach.TryGetCard(out card), "before show " + i);
                 Assert.AreEqual(order[i], card.Spotlight);
-                Assert.AreNotEqual(CoachSpotlight.Filter, card.Spotlight);
+                Assert.AreEqual(titles[i], card.Title);
+                Assert.AreEqual(bodies[i], card.Body);
+                Assert.IsTrue(card.RequiresAction);
                 Assert.AreEqual(i + 1, card.Number);
                 Assert.AreEqual(order.Length, card.Count);
                 AdvancePast(coach, order[i]);
@@ -230,36 +237,32 @@ namespace DeckRogue.Core.Tests
         }
 
         [Test]
-        public void Starter_HasNoFilterSpotlight()
+        public void Starter_OmitsLayersAndRemovedCards()
         {
             FirstNightCoach coach = new FirstNightCoach();
-            CoachCard card;
-            Assert.IsTrue(coach.TryGetCard(out card));
-            StringAssert.Contains("play", card.Body);
-            StringAssert.Contains("crossfader", card.Body);
-            StringAssert.Contains("bass", card.Body);
-            StringAssert.Contains("clears", card.Body);
+            string[] banned = { "clears", "hype", "хайп" };
+            int seen = 0;
 
-            bool sawHype = false;
-            for (int guard = 0; guard < 12 && !coach.IsFinished; guard++)
+            for (int guard = 0; guard < 8 && !coach.IsFinished; guard++)
             {
+                CoachCard card;
                 Assert.IsTrue(coach.TryGetCard(out card));
                 Assert.AreNotEqual(CoachSpotlight.Filter, card.Spotlight);
                 Assert.AreNotEqual(CoachSpotlight.Stems, card.Spotlight);
                 Assert.AreNotEqual(CoachSpotlight.Loop, card.Spotlight);
                 Assert.AreNotEqual(CoachSpotlight.Cue, card.Spotlight);
                 Assert.AreNotEqual(CoachSpotlight.HardCut, card.Spotlight);
-                if (card.Spotlight == CoachSpotlight.Hype)
-                {
-                    sawHype = true;
-                    StringAssert.Contains("clears", card.Body);
-                    Assert.IsFalse(card.RequiresAction);
-                }
-
+                Assert.AreNotEqual(CoachSpotlight.Hype, card.Spotlight);
+                Assert.AreNotEqual(CoachSpotlight.Pause, card.Spotlight);
+                Assert.AreNotEqual(CoachSpotlight.StartSet, card.Spotlight);
+                string blob = (card.Title + "\n" + card.Body).ToLowerInvariant();
+                for (int b = 0; b < banned.Length; b++)
+                    Assert.IsFalse(blob.Contains(banned[b]), card.Spotlight + " contains " + banned[b]);
+                seen++;
                 AdvancePast(coach, card.Spotlight);
             }
 
-            Assert.IsTrue(sawHype);
+            Assert.AreEqual(5, seen);
             Assert.IsTrue(coach.IsFinished);
         }
 
@@ -275,13 +278,13 @@ namespace DeckRogue.Core.Tests
 
             CoachCard card;
             Assert.IsTrue(coach.TryGetCard(out card));
-            Assert.AreEqual(CoachSpotlight.StartSet, card.Spotlight);
+            Assert.AreEqual(CoachSpotlight.DeckAStart, card.Spotlight);
             Assert.IsTrue(card.RequiresAction);
             Assert.IsFalse(coach.IsFinished);
         }
 
         [Test]
-        public void FilterLesson_AdvancesOnMixMoved_NotOnAcknowledged()
+        public void FilterLesson_AdvancesOnFilterMoved_NotOnStemsMovedOrAcknowledged()
         {
             FirstNightCoach coach = new FirstNightCoach(CoachLesson.Filter);
             CoachCard card;
@@ -290,7 +293,8 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(1, card.Number);
             Assert.AreEqual(1, card.Count);
             Assert.IsTrue(card.RequiresAction);
-            StringAssert.Contains("FILTER", card.Body);
+            Assert.AreEqual("Drag FILTER. The top of this deck rolls off.", card.Body);
+            Assert.AreEqual("Roll the filter", card.Title);
 
             coach.Observe(Visible());
             CoachSignals ack = Visible();
@@ -300,14 +304,25 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(CoachSpotlight.Filter, card.Spotlight);
             Assert.IsFalse(coach.IsFinished);
 
+            CoachSignals stems = Visible();
+            stems.StemsMoved = true;
+            stems.LoopEngaged = true;
+            stems.CueArmed = true;
+            stems.HardCut = true;
+            stems.BassKilled = true;
+            coach.Observe(stems);
+            Assert.IsTrue(coach.TryGetCard(out card));
+            Assert.AreEqual(CoachSpotlight.Filter, card.Spotlight);
+            Assert.IsFalse(coach.IsFinished);
+
             CoachSignals moved = Visible();
-            moved.MixMoved = true;
+            moved.FilterMoved = true;
             coach.Observe(moved);
             Assert.IsTrue(coach.IsFinished);
         }
 
         [Test]
-        public void StemsLesson_AdvancesOnMixMoved()
+        public void StemsLesson_AdvancesOnStemsMoved_NotOnFilterMovedOrLoop()
         {
             FirstNightCoach coach = new FirstNightCoach(CoachLesson.Stems);
             CoachCard card;
@@ -316,11 +331,22 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(1, card.Number);
             Assert.AreEqual(1, card.Count);
             Assert.IsTrue(card.RequiresAction);
+            Assert.AreEqual("Drag PERC, MUSIC, or LINE.", card.Body);
 
             coach.Observe(Visible());
             CoachSignals ack = Visible();
             ack.Acknowledged = true;
             coach.Observe(ack);
+            Assert.IsTrue(coach.TryGetCard(out card));
+            Assert.AreEqual(CoachSpotlight.Stems, card.Spotlight);
+            Assert.IsFalse(coach.IsFinished);
+
+            CoachSignals filterOnly = Visible();
+            filterOnly.FilterMoved = true;
+            filterOnly.CueArmed = true;
+            filterOnly.HardCut = true;
+            filterOnly.BassKilled = true;
+            coach.Observe(filterOnly);
             Assert.IsTrue(coach.TryGetCard(out card));
             Assert.AreEqual(CoachSpotlight.Stems, card.Spotlight);
             Assert.IsFalse(coach.IsFinished);
@@ -333,7 +359,7 @@ namespace DeckRogue.Core.Tests
             Assert.IsFalse(coach.IsFinished);
 
             CoachSignals moved = Visible();
-            moved.MixMoved = true;
+            moved.StemsMoved = true;
             coach.Observe(moved);
             Assert.IsTrue(coach.IsFinished);
         }
@@ -348,13 +374,13 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(1, card.Number);
             Assert.AreEqual(1, card.Count);
             Assert.IsTrue(card.RequiresAction);
-            StringAssert.Contains("1, 2, 4, or 8", card.Body);
-            StringAssert.Contains("deck", card.Body);
+            Assert.AreEqual("Press LOOP. A mark on these bars.", card.Body);
 
             coach.Observe(Visible());
             CoachSignals ack = Visible();
             ack.Acknowledged = true;
-            ack.MixMoved = true;
+            ack.FilterMoved = true;
+            ack.StemsMoved = true;
             ack.CueArmed = true;
             ack.HardCut = true;
             coach.Observe(ack);
@@ -376,6 +402,7 @@ namespace DeckRogue.Core.Tests
             already.Observe(set);
             Assert.IsTrue(already.TryGetCard(out card));
             Assert.IsFalse(card.RequiresAction);
+            Assert.AreEqual("LOOP is already set.", card.Body);
             StringAssert.Contains("already", card.Body);
             set.Acknowledged = true;
             already.Observe(set);
@@ -392,7 +419,7 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(1, card.Number);
             Assert.AreEqual(1, card.Count);
             Assert.IsTrue(card.RequiresAction);
-            StringAssert.Contains("waiting deck", card.Body);
+            Assert.AreEqual("Press CUE on the waiting deck.", card.Body);
 
             coach.Observe(Visible());
             CoachSignals ack = Visible();
@@ -423,7 +450,7 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(1, card.Number);
             Assert.AreEqual(1, card.Count);
             Assert.IsTrue(card.RequiresAction);
-            StringAssert.Contains("crossfader", card.Body);
+            Assert.AreEqual("Press CUT. The crossfader jumps.", card.Body);
 
             coach.Observe(Visible());
             CoachSignals ack = Visible();
@@ -442,6 +469,67 @@ namespace DeckRogue.Core.Tests
             cut.HardCut = true;
             coach.Observe(cut);
             Assert.IsTrue(coach.IsFinished);
+        }
+
+        [Test]
+        public void AlreadyLines_WaitForDismiss()
+        {
+            string[] already =
+            {
+                "The first record is already playing. All of it.",
+                "A second record is already on B.",
+                "Deck B is already queued or on the air.",
+                "Deck B is already what you hear.",
+                "Bass is already muted on a deck."
+            };
+            CoachSpotlight[] order =
+            {
+                CoachSpotlight.DeckAStart,
+                CoachSpotlight.Crate,
+                CoachSpotlight.DeckBStart,
+                CoachSpotlight.Crossfader,
+                CoachSpotlight.Bass
+            };
+
+            for (int i = 0; i < order.Length; i++)
+            {
+                FirstNightCoach coach = new FirstNightCoach();
+                for (int prev = 0; prev < i; prev++)
+                    AdvancePast(coach, order[prev]);
+
+                CoachSignals done = Satisfied(order[i]);
+                coach.Observe(done);
+
+                CoachCard card;
+                Assert.IsTrue(coach.TryGetCard(out card), order[i].ToString());
+                Assert.AreEqual(order[i], card.Spotlight);
+                Assert.IsFalse(card.RequiresAction);
+                Assert.AreEqual(already[i], card.Body);
+
+                coach.Observe(done);
+                Assert.IsTrue(coach.TryGetCard(out card));
+                Assert.AreEqual(order[i], card.Spotlight);
+
+                done.Acknowledged = true;
+                coach.Observe(done);
+                if (i + 1 < order.Length)
+                {
+                    Assert.IsTrue(coach.TryGetCard(out card));
+                    Assert.AreEqual(order[i + 1], card.Spotlight);
+                }
+                else
+                    Assert.IsTrue(coach.IsFinished);
+            }
+        }
+
+        [Test]
+        public void LayerAlready_ShowsTheShortLineUntilDismissed()
+        {
+            AssertLayerAlready(CoachLesson.Filter, "FILTER already moved.");
+            AssertLayerAlready(CoachLesson.Stems, "A stem already moved.");
+            AssertLayerAlready(CoachLesson.Loop, "LOOP is already set.");
+            AssertLayerAlready(CoachLesson.Cue, "CUE is already set.");
+            AssertLayerAlready(CoachLesson.HardCut, "CUT already threw the crossfader.");
         }
 
         [Test]
@@ -535,6 +623,35 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(CoachLesson.Cue, lesson);
         }
 
+        private static void AssertLayerAlready(CoachLesson lesson, string already)
+        {
+            FirstNightCoach coach = new FirstNightCoach(lesson);
+            CoachSignals signals = Visible();
+            if (lesson == CoachLesson.Filter)
+                signals.FilterMoved = true;
+            else if (lesson == CoachLesson.Stems)
+                signals.StemsMoved = true;
+            else if (lesson == CoachLesson.Loop)
+                signals.LoopEngaged = true;
+            else if (lesson == CoachLesson.Cue)
+                signals.CueArmed = true;
+            else if (lesson == CoachLesson.HardCut)
+                signals.HardCut = true;
+
+            coach.Observe(signals);
+            CoachCard card;
+            Assert.IsTrue(coach.TryGetCard(out card));
+            Assert.IsFalse(card.RequiresAction);
+            Assert.AreEqual(already, card.Body);
+            StringAssert.Contains("already", card.Body);
+
+            coach.Observe(signals);
+            Assert.IsFalse(coach.IsFinished);
+            signals.Acknowledged = true;
+            coach.Observe(signals);
+            Assert.IsTrue(coach.IsFinished);
+        }
+
         private static void AckUntil(FirstNightCoach coach, CoachSpotlight spotlight)
         {
             for (int guard = 0; guard < 12; guard++)
@@ -562,14 +679,11 @@ namespace DeckRogue.Core.Tests
                 return;
             }
 
-            if (spotlight == CoachSpotlight.Crossfader)
-            {
-                CoachSignals moved = Visible();
-                moved.Crossfader = 0.5f;
-                coach.Observe(moved);
-                return;
-            }
+            coach.Observe(Satisfied(spotlight));
+        }
 
+        private static CoachSignals Satisfied(CoachSpotlight spotlight)
+        {
             CoachSignals done = Visible();
             switch (spotlight)
             {
@@ -581,17 +695,22 @@ namespace DeckRogue.Core.Tests
                     done.CratePicked = true;
                     break;
                 case CoachSpotlight.DeckAStart:
-                    done.DeckALive = true;
+                    done.Listened = true;
                     break;
                 case CoachSpotlight.DeckBStart:
                     done.DeckBLive = true;
+                    break;
+                case CoachSpotlight.Crossfader:
+                    done.DeckBHeard = true;
                     break;
                 case CoachSpotlight.Bass:
                     done.BassKilled = true;
                     break;
                 case CoachSpotlight.Filter:
+                    done.FilterMoved = true;
+                    break;
                 case CoachSpotlight.Stems:
-                    done.MixMoved = true;
+                    done.StemsMoved = true;
                     break;
                 case CoachSpotlight.Loop:
                     done.LoopEngaged = true;
@@ -607,7 +726,7 @@ namespace DeckRogue.Core.Tests
                     break;
             }
 
-            coach.Observe(done);
+            return done;
         }
 
         private static CoachSignals Visible()

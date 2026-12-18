@@ -48,19 +48,9 @@ namespace DeckRogue.Core.Scoring
                 || mood == TrackMood.RedlineSiren
                 || mood == TrackMood.VelvetHush
                 || mood == TrackMood.Hardline
-                || mood == TrackMood.SaltChrome)
+                || mood == TrackMood.SaltChrome
+                || mood == TrackMood.PrismChoir)
                 return 0d;
-
-            if (mood == TrackMood.PrismChoir)
-            {
-                if (kind == ScoreKind.FilterPhrase)
-                    return 4d;
-                if (kind == ScoreKind.LoopSnap)
-                    return 3d;
-                if (kind == ScoreKind.Fuss)
-                    return -4d;
-                return 0d;
-            }
 
             if (mood == TrackMood.Ledger)
             {

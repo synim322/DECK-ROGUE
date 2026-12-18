@@ -83,7 +83,10 @@ namespace DeckRogue.Audio
 
         private static void DrawIce(Color32[] pixels, int width, int height, int ox, int iceY)
         {
-            Fill(pixels, width, height, ox - 4, iceY, 8, 7, Ice);
+            Fill(pixels, width, height, ox - 6, iceY, 12, 6, new Color32(42, 94, 146, 255));
+            Fill(pixels, width, height, ox - 5, iceY + 2, 10, 4, Ice);
+            Fill(pixels, width, height, ox - 4, iceY + 5, 4, 3, new Color32(208, 253, 255, 255));
+            Fill(pixels, width, height, ox + 1, iceY + 4, 3, 3, new Color32(143, 203, 250, 255));
         }
 
         private static void DrawHead(Color32[] pixels, int width, int height, int headX, int headY)

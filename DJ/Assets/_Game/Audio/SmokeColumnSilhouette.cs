@@ -65,20 +65,17 @@ namespace DeckRogue.Audio
             int colW,
             int bitmapH)
         {
-            Fill(pixels, width, height, colLeft, footY, colW, bitmapH, Smoke);
-            Fill(pixels, width, height, colLeft, footY, 1, bitmapH, SmokeRim);
-            Fill(pixels, width, height, colLeft + colW - 1, footY, 1, bitmapH, SmokeRim);
-
-            // Static shoulders. They do not pulse with the beat.
-            Fill(pixels, width, height, colLeft - 2, footY + 24, 3, 12, Smoke);
-            Fill(pixels, width, height, colLeft + colW - 1, footY + 24, 3, 12, Smoke);
-            Fill(pixels, width, height, colLeft - 1, footY + 56, 2, 10, Smoke);
-            Fill(pixels, width, height, colLeft + colW - 1, footY + 56, 2, 10, Smoke);
-
-            int coreW = colW - 2;
-            if (coreW < 1)
-                coreW = colW;
-            Fill(pixels, width, height, originX - (coreW / 2), footY, coreW, bitmapH, SmokeLit);
+            // Layer scalloped wisps around a winding translucent core.
+            for (int y = footY; y < bitmapH; y++)
+            {
+                float t = (y - footY) * 0.13f;
+                int drift = Mathf.RoundToInt(4f * Mathf.Sin(t * 0.6f));
+                int span = colW / 2 + Mathf.RoundToInt(3f * Mathf.Cos(t));
+                int left = colLeft + colW / 2 + drift - span;
+                Fill(pixels, width, height, left, y, span * 2, 1, new Color32(92, 75, 135, 105));
+                int curl = originX + drift + Mathf.RoundToInt(span * 0.64f * Mathf.Sin(t));
+                Fill(pixels, width, height, curl - 3, y, 6, 1, new Color32(184, 162, 222, 130));
+            }
         }
 
         private static void DrawDancerRow(

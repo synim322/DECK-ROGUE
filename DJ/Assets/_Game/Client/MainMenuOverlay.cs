@@ -6,40 +6,29 @@ using UnityEngine.UI;
 namespace DeckRogue.Client
 {
     /// <summary>
-    /// DJ-117 MainMenu: JRPG-premium club night plate, brand hero, Start Run → AudioSpike.
+    /// DJ-117 MainMenu: full-bleed pixel night room, wordmark and chips on the left third.
     /// Built at runtime. <see cref="Mount"/> is the single idempotent entry (router + first load).
     /// </summary>
     public static class MainMenuOverlay
     {
         private const string CanvasName = "MainMenuCanvas";
 
-        /// <summary>
-        /// Club-night menu palette (teal/cyan accent, no purple-AI default).
-        /// Aligns with Doc/19 Neon Basement keys, shifted cooler for shell.
-        /// </summary>
+        /// <summary>Night-room menu. Swatches from the menu frame, not the booth teal.</summary>
         private static class Palette
         {
-            public static readonly Color VoidInk = Hex("0B1218");
-            public static readonly Color NightMid = Hex("1A2836");
-            public static readonly Color HallAmbient = Hex("243848");
-            public static readonly Color ArchFar = Hex("1C2A36");
-            public static readonly Color ArchNear = Hex("2A3E4E");
-            public static readonly Color Floor = Hex("162028");
-            public static readonly Color Crowd = Hex("0E141C");
-            public static readonly Color StageWash = Hex("3A6A78");
-            public static readonly Color Accent = Hex("7CF0FF");
-            public static readonly Color AccentSoft = Hex("5ED3B1");
-            public static readonly Color AccentDim = Hex("1E4A52");
-            public static readonly Color CtaFace = Hex("1A5C5A");
-            public static readonly Color CtaHover = Hex("248078");
-            public static readonly Color CtaPress = Hex("123E40");
-            public static readonly Color SecondaryFace = Hex("1E2A38");
-            public static readonly Color SecondaryHover = Hex("2A3A4C");
-            public static readonly Color SecondaryPress = Hex("141C28");
-            public static readonly Color Ink = Hex("F7F4EA");
-            public static readonly Color InkMuted = Hex("9AA8B4");
-            public static readonly Color InkShadow = Hex("0E0C18");
-            public static readonly Color VignetteEdge = Hex("05080C");
+            public static readonly Color Night = Hex("241433");
+            public static readonly Color Brick = Hex("3A2158");
+            public static readonly Color Ink = Hex("F3E6D0");
+            public static readonly Color Cyan = Hex("FFC78F");
+            public static readonly Color CyanHover = Hex("FFDFBB");
+            public static readonly Color CyanPress = Hex("CF906D");
+            // Dark glyph on the cyan face. Cream fails contrast on #3CE0F0.
+            public static readonly Color Glyph = Hex("241433");
+            public static readonly Color Orange = Hex("F07820");
+            public static readonly Color Chip = Hex("2A2140");
+            public static readonly Color ChipHover = Hex("3A3154");
+            public static readonly Color ChipPress = Hex("161022");
+            public static readonly Color ChipEdge = Hex("545871");
 
             private static Color Hex(string hex)
             {
@@ -75,7 +64,7 @@ namespace DeckRogue.Client
             if (camera != null)
             {
                 camera.clearFlags = CameraClearFlags.SolidColor;
-                camera.backgroundColor = Palette.VoidInk;
+                camera.backgroundColor = Palette.Night;
             }
 
             GameSaveService.Ensure();
@@ -84,165 +73,12 @@ namespace DeckRogue.Client
             Canvas canvas = ShellUi.CreateCanvas(CanvasName, 50);
             Transform root = canvas.transform;
 
-            ShellUi.VerticalGradient(root, "Backdrop", Palette.HallAmbient, Palette.VoidInk, 4);
-            BuildClubScene(root);
-            ShellUi.Vignette(root, "Vignette", Palette.VignetteEdge, 0.78f, 48);
-
-            // Brand block — hero signal, upper half; float target for motion.
-            var brandHost = new GameObject("BrandHost");
-            brandHost.transform.SetParent(root, false);
-            RectTransform brandRect = brandHost.AddComponent<RectTransform>();
-            brandRect.anchorMin = new Vector2(0.08f, 0.52f);
-            brandRect.anchorMax = new Vector2(0.92f, 0.86f);
-            brandRect.offsetMin = Vector2.zero;
-            brandRect.offsetMax = Vector2.zero;
-
-            // Soft ink shadow via duplicate label (1px JRPG outline feel without SDF).
-            Text brandShadow = ShellUi.Label(
-                brandHost.transform,
-                "BrandShadow",
-                "DECK//ROGUE",
-                86,
-                TextAnchor.MiddleCenter,
-                Palette.InkShadow,
-                new Vector2(0f, 0.38f),
-                new Vector2(1f, 1f));
-            ShellUi.UseWeight(brandShadow, FontStyle.Bold);
-            RectTransform shadowRect = brandShadow.rectTransform;
-            shadowRect.offsetMin = new Vector2(3f, -3f);
-            shadowRect.offsetMax = new Vector2(3f, -3f);
-
-            Text brand = ShellUi.Label(
-                brandHost.transform,
-                "Brand",
-                "DECK//ROGUE",
-                86,
-                TextAnchor.MiddleCenter,
-                Palette.Ink,
-                new Vector2(0f, 0.38f),
-                new Vector2(1f, 1f));
-            ShellUi.UseWeight(brand, FontStyle.Bold);
-
-            ShellUi.Label(
-                brandHost.transform,
-                "Tag",
-                Locale.Pick("night club · mix the run", "ночной клуб · своди ночь"),
-                26,
-                TextAnchor.UpperCenter,
-                Palette.InkMuted,
-                new Vector2(0.1f, 0.08f),
-                new Vector2(0.9f, 0.42f));
+            ShellUi.Scenery(root, "NightStudio", Color.white);
 
             GameSaveService save = GameSaveService.Ensure();
             bool canLoad = save.HasResumableCheckpoint;
-
-            // Primary CTA — resume the open night; a new night is the quieter wipe.
-            if (canLoad)
-            {
-                string place = save.Document != null && save.Document.Checkpoint != null
-                    ? save.Document.Checkpoint.PlaceLine()
-                    : "";
-                string loadCaption = string.IsNullOrEmpty(place)
-                    ? Locale.Pick("CONTINUE", "ПРОДОЛЖИТЬ")
-                    : Locale.Pick("CONTINUE", "ПРОДОЛЖИТЬ") + "\n" + place;
-                ShellUi.Button(
-                    root,
-                    "LoadRun",
-                    loadCaption,
-                    string.IsNullOrEmpty(place) ? 36 : 22,
-                    new Vector2(0.28f, 0.36f),
-                    new Vector2(0.72f, 0.48f),
-                    Palette.CtaFace,
-                    Palette.CtaHover,
-                    Palette.CtaPress,
-                    Palette.Ink,
-                    LoadRun);
-            }
-            else
-            {
-                ShellUi.Button(
-                    root,
-                    "StartRun",
-                    Locale.Pick("START RUN", "НАЧАТЬ НОЧЬ"),
-                    36,
-                    new Vector2(0.28f, 0.30f),
-                    new Vector2(0.72f, 0.42f),
-                    Palette.CtaFace,
-                    Palette.CtaHover,
-                    Palette.CtaPress,
-                    Palette.Ink,
-                    () => StartRun());
-            }
-
-            Image accentBar = ShellUi.Panel(
-                root,
-                "CtaAccent",
-                Palette.Accent,
-                new Vector2(0.34f, canLoad ? 0.348f : 0.288f),
-                new Vector2(0.66f, canLoad ? 0.358f : 0.298f));
-
-            if (canLoad)
-            {
-                ShellUi.Button(
-                    root,
-                    "StartRun",
-                    Locale.Pick("NEW NIGHT", "НОВАЯ НОЧЬ"),
-                    30,
-                    new Vector2(0.30f, 0.22f),
-                    new Vector2(0.70f, 0.342f),
-                    Palette.SecondaryFace,
-                    Palette.SecondaryHover,
-                    Palette.SecondaryPress,
-                    Palette.Ink,
-                    () => StartRun());
-            }
-
-            ShellUi.Button(
-                root,
-                "Settings",
-                Locale.Pick("Settings", "Настройки"),
-                30,
-                new Vector2(0.32f, canLoad ? 0.125f : 0.18f),
-                new Vector2(0.68f, canLoad ? 0.205f : 0.27f),
-                Palette.SecondaryFace,
-                Palette.SecondaryHover,
-                Palette.SecondaryPress,
-                Palette.Ink,
-                () => OpenSettings(root));
-
-            ShellUi.Button(
-                root,
-                "Quit",
-                Locale.Pick("Quit", "Выход"),
-                26,
-                new Vector2(0.38f, 0.04f),
-                new Vector2(0.62f, canLoad ? 0.11f : 0.15f),
-                Palette.SecondaryFace,
-                Palette.SecondaryHover,
-                Palette.SecondaryPress,
-                Palette.InkMuted,
-                Quit);
-
-            if (save.Document != null && save.Document.HubUnlocked)
-            {
-                ShellUi.Button(
-                    root,
-                    "Basement",
-                    Locale.Pick("Basement", "Подвал"),
-                    26,
-                    new Vector2(0.02f, 0.05f),
-                    new Vector2(0.20f, 0.13f),
-                    Palette.SecondaryFace,
-                    Palette.SecondaryHover,
-                    Palette.SecondaryPress,
-                    Palette.Ink,
-                    () => DayHubOverlay.Mount());
-            }
-
-            var tickerGo = new GameObject("MainMenuMotion");
-            tickerGo.transform.SetParent(root, false);
-            MainMenuMotion motion = tickerGo.AddComponent<MainMenuMotion>();
-            motion.Bind(brandRect, accentBar);
+            bool hub = save.Document != null && save.Document.HubUnlocked;
+            BuildColumn(root, save, canLoad, hub);
 
             // Campaign intro reads on launch (once per session) before the player starts a night.
             StoryIntroPanel.TryShow(root, null);
@@ -257,76 +93,247 @@ namespace DeckRogue.Client
         }
 
         /// <summary>
-        /// Upper-half storytelling plate: far arches, crowd silhouettes, stage wash.
-        /// Procedural Rect strips only — no sprite assets.
+        /// Left third, group centered. The room painting keeps the right two-thirds, including the turntable.
         /// </summary>
-        private static void BuildClubScene(Transform root)
+        private static void BuildColumn(Transform root, GameSaveService save, bool canLoad, bool hub)
         {
-            var scene = new GameObject("ClubScene");
-            scene.transform.SetParent(root, false);
-            RectTransform sceneRect = scene.AddComponent<RectTransform>();
-            sceneRect.anchorMin = new Vector2(0f, 0.48f);
-            sceneRect.anchorMax = Vector2.one;
-            sceneRect.offsetMin = Vector2.zero;
-            sceneRect.offsetMax = Vector2.zero;
+            var columnGo = new GameObject("MenuColumn");
+            columnGo.transform.SetParent(root, false);
+            RectTransform column = columnGo.AddComponent<RectTransform>();
+            column.anchorMin = new Vector2(0.04f, 0.14f);
+            column.anchorMax = new Vector2(0.34f, 0.86f);
+            column.offsetMin = Vector2.zero;
+            column.offsetMax = Vector2.zero;
 
-            ShellUi.Panel(scene.transform, "FarSky", Palette.NightMid, new Vector2(0f, 0.55f), Vector2.one);
+            int buttons = 1 + (canLoad ? 1 : 0) + 2 + (hub ? 1 : 0);
+            const float mark = 0.16f;
+            const float gap = 0.018f;
+            const float buttonH = 0.10f;
+            float stack = mark + gap + buttons * buttonH + (buttons - 1) * gap;
+            float cursor = 0.5f + stack * 0.5f;
 
-            float[] archXs = { 0.06f, 0.18f, 0.32f, 0.48f, 0.62f, 0.76f, 0.90f };
-            for (int i = 0; i < archXs.Length; i++)
+            Wordmark(column, cursor - mark, cursor);
+            cursor = cursor - mark - gap;
+
+            string primary;
+            int primarySize;
+            UnityEngine.Events.UnityAction primaryClick;
+            if (canLoad)
             {
-                float x = archXs[i];
-                float w = 0.028f + (i % 3) * 0.006f;
-                float h = 0.42f + (i % 2) * 0.12f;
-                Color c = (i % 2 == 0) ? Palette.ArchFar : Palette.ArchNear;
-                ShellUi.Panel(
-                    scene.transform,
-                    "Arch" + i,
-                    c,
-                    new Vector2(x - w * 0.5f, 0.55f),
-                    new Vector2(x + w * 0.5f, 0.55f + h));
+                string place = save.Document != null && save.Document.Checkpoint != null
+                    ? save.Document.Checkpoint.PlaceLine()
+                    : "";
+                primary = string.IsNullOrEmpty(place)
+                    ? Locale.Pick("CONTINUE", "ПРОДОЛЖИТЬ")
+                    : Locale.Pick("CONTINUE", "ПРОДОЛЖИТЬ") + "\n" + place;
+                primarySize = string.IsNullOrEmpty(place) ? 28 : 20;
+                primaryClick = LoadRun;
+            }
+            else
+            {
+                primary = Locale.Pick("START RUN", "НАЧАТЬ НОЧЬ");
+                primarySize = 28;
+                primaryClick = StartRun;
             }
 
-            ShellUi.Panel(scene.transform, "Floor", Palette.Floor, new Vector2(0f, 0f), new Vector2(1f, 0.28f));
-            float[] crowd = { 0.08f, 0.14f, 0.22f, 0.30f, 0.38f, 0.46f, 0.54f, 0.62f, 0.70f, 0.78f, 0.86f, 0.93f };
-            for (int i = 0; i < crowd.Length; i++)
+            PrimaryChip(
+                column,
+                canLoad ? "LoadRun" : "StartRun",
+                primary,
+                primarySize,
+                cursor - buttonH,
+                cursor,
+                primaryClick);
+            cursor = cursor - buttonH - gap;
+
+            if (canLoad)
             {
-                float x = crowd[i];
-                float w = 0.018f + (i % 4) * 0.004f;
-                float h = 0.18f + (i % 5) * 0.04f;
-                ShellUi.Panel(
-                    scene.transform,
-                    "Crowd" + i,
-                    Palette.Crowd,
-                    new Vector2(x - w * 0.5f, 0.22f),
-                    new Vector2(x + w * 0.5f, 0.22f + h));
+                DarkChip(
+                    column,
+                    "StartRun",
+                    Locale.Pick("NEW NIGHT", "НОВАЯ НОЧЬ"),
+                    24,
+                    cursor - buttonH,
+                    cursor,
+                    StartRun);
+                cursor = cursor - buttonH - gap;
             }
 
-            ShellUi.Panel(scene.transform, "Stage", Palette.StageWash, new Vector2(0.28f, 0.10f), new Vector2(0.72f, 0.26f));
-            ShellUi.Panel(
-                scene.transform,
-                "StageGlow",
-                new Color(Palette.Accent.r, Palette.Accent.g, Palette.Accent.b, 0.22f),
-                new Vector2(0.22f, 0.18f),
-                new Vector2(0.78f, 0.34f));
-            ShellUi.Panel(
-                scene.transform,
-                "AccentLamp",
-                new Color(Palette.AccentSoft.r, Palette.AccentSoft.g, Palette.AccentSoft.b, 0.35f),
-                new Vector2(0.46f, 0.30f),
-                new Vector2(0.54f, 0.52f));
+            DarkChip(
+                column,
+                "Settings",
+                Locale.Pick("Settings", "Настройки"),
+                24,
+                cursor - buttonH,
+                cursor,
+                () => OpenSettings(root));
+            cursor = cursor - buttonH - gap;
 
-            ShellUi.Label(
-                scene.transform,
-                "Poster",
-                Locale.Pick(
-                    "BASEMENT CIRCUIT · three floors + Signal",
-                    "ПОДВАЛЬНЫЙ КОНТУР · три этажа + Сигнал"),
-                18,
-                TextAnchor.MiddleCenter,
-                new Color(Palette.InkMuted.r, Palette.InkMuted.g, Palette.InkMuted.b, 0.55f),
-                new Vector2(0.62f, 0.72f),
-                new Vector2(0.96f, 0.88f));
+            DarkChip(
+                column,
+                "Quit",
+                Locale.Pick("Quit", "Выход"),
+                24,
+                cursor - buttonH,
+                cursor,
+                Quit);
+            cursor = cursor - buttonH - gap;
+
+            if (hub)
+            {
+                DarkChip(
+                    column,
+                    "Basement",
+                    Locale.Pick("Basement", "Подвал"),
+                    22,
+                    cursor - buttonH,
+                    cursor,
+                    () => DayHubOverlay.Mount());
+            }
+        }
+
+        private static void Wordmark(Transform column, float yMin, float yMax)
+        {
+            Text label = ShellUi.Label(
+                column,
+                "Wordmark",
+                "DECK<color=#F07820>//</color>ROGUE",
+                52,
+                TextAnchor.MiddleLeft,
+                Palette.Ink,
+                new Vector2(0f, yMin),
+                new Vector2(1f, yMax));
+            label.supportRichText = true;
+            ShellUi.UseWeight(label, FontStyle.Bold);
+        }
+
+        private static void PrimaryChip(
+            Transform column,
+            string name,
+            string caption,
+            int fontSize,
+            float yMin,
+            float yMax,
+            UnityEngine.Events.UnityAction onClick)
+        {
+            Button button = ShellUi.Button(
+                column,
+                name,
+                Upper(caption),
+                fontSize,
+                new Vector2(0f, yMin),
+                new Vector2(0.92f, yMax),
+                Palette.Cyan,
+                Palette.CyanHover,
+                Palette.CyanPress,
+                Palette.Glyph,
+                onClick);
+            Text label = button.GetComponentInChildren<Text>();
+            if (label != null)
+            {
+                RectTransform textRect = label.rectTransform;
+                textRect.offsetMin = new Vector2(36f, 0f);
+                textRect.offsetMax = new Vector2(-8f, 0f);
+            }
+
+            PlayMark(button.transform);
+        }
+
+        private static void DarkChip(
+            Transform column,
+            string name,
+            string caption,
+            int fontSize,
+            float yMin,
+            float yMax,
+            UnityEngine.Events.UnityAction onClick)
+        {
+            var min = new Vector2(0f, yMin);
+            var max = new Vector2(0.92f, yMax);
+            Image edge = ShellUi.Panel(column, name + "Edge", Palette.ChipEdge, min, max);
+            RectTransform edgeRect = edge.rectTransform;
+            edgeRect.offsetMin = new Vector2(-2f, -2f);
+            edgeRect.offsetMax = new Vector2(2f, 2f);
+            ShellUi.Button(
+                column,
+                name,
+                Upper(caption),
+                fontSize,
+                min,
+                max,
+                Palette.Chip,
+                Palette.ChipHover,
+                Palette.ChipPress,
+                Palette.Ink,
+                onClick);
+        }
+
+        private static void PlayMark(Transform button)
+        {
+            const int n = 7;
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.DontSave
+            };
+            var px = new Color32[n * n];
+            var clear = new Color32(0, 0, 0, 0);
+            var ink = new Color32(0x24, 0x14, 0x33, 255);
+            for (int i = 0; i < px.Length; i++)
+                px[i] = clear;
+            for (int y = 0; y < n; y++)
+            {
+                int dy = y <= 3 ? y : 6 - y;
+                int span = 1 + dy * 2;
+                int start = n - span;
+                for (int x = start; x < n; x++)
+                    px[y * n + x] = ink;
+            }
+
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+
+            var go = new GameObject("Play");
+            go.transform.SetParent(button, false);
+            RectTransform rect = go.AddComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0f, 0.5f);
+            rect.anchorMax = new Vector2(0f, 0.5f);
+            rect.pivot = new Vector2(0f, 0.5f);
+            rect.anchoredPosition = new Vector2(12f, 0f);
+            rect.sizeDelta = new Vector2(20f, 20f);
+            var image = go.AddComponent<Image>();
+            image.raycastTarget = false;
+            image.preserveAspect = true;
+            Stamp(image, tex);
+        }
+
+        private static void Stamp(Image image, Texture2D tex)
+        {
+            Sprite sprite = Sprite.Create(
+                tex,
+                new Rect(0f, 0f, tex.width, tex.height),
+                new Vector2(0.5f, 0.5f),
+                1f);
+            sprite.hideFlags = HideFlags.DontSave;
+            image.sprite = sprite;
+            image.type = Image.Type.Simple;
+            image.preserveAspect = image.preserveAspect;
+            OwnedPixels owned = image.gameObject.AddComponent<OwnedPixels>();
+            owned.Tex = tex;
+            owned.Sprite = sprite;
+        }
+
+        private static Color32 Rgb(byte r, byte g, byte b)
+        {
+            return new Color32(r, g, b, 255);
+        }
+
+        private static string Upper(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+                return "";
+            return value.ToUpperInvariant();
         }
 
         private static void StartRun()
@@ -388,68 +395,18 @@ namespace DeckRogue.Client
             Application.Quit();
         }
 
-        /// <summary>
-        /// Soft brand float + accent breathe. Reduced flashing: no pulse flashes —
-        /// only ≤5% breathe on the accent bar.
-        /// </summary>
-        private sealed class MainMenuMotion : MonoBehaviour
+        /// <summary>Releases the procedural texture with the Image that shows it.</summary>
+        private sealed class OwnedPixels : MonoBehaviour
         {
-            private RectTransform _brand;
-            private Image _accent;
-            private Vector2 _brandBaseMin;
-            private Vector2 _brandBaseMax;
-            private Color _accentBase;
-            private bool _bound;
+            public Texture2D Tex;
+            public Sprite Sprite;
 
-            public void Bind(RectTransform brand, Image accent)
+            private void OnDestroy()
             {
-                _brand = brand;
-                _accent = accent;
-                if (_brand != null)
-                {
-                    _brandBaseMin = _brand.offsetMin;
-                    _brandBaseMax = _brand.offsetMax;
-                }
-
-                if (_accent != null)
-                    _accentBase = _accent.color;
-                _bound = true;
-            }
-
-            private void Update()
-            {
-                if (!_bound)
-                    return;
-
-                float t = Time.unscaledTime;
-                bool reduced = GameSettings.ReducedFlashing;
-
-                if (_brand != null)
-                {
-                    float amp = reduced ? 1.5f : 5f;
-                    float y = Mathf.Sin(t * 0.65f) * amp;
-                    _brand.offsetMin = _brandBaseMin + new Vector2(0f, y);
-                    _brand.offsetMax = _brandBaseMax + new Vector2(0f, y);
-                }
-
-                if (_accent == null)
-                    return;
-
-                if (reduced)
-                {
-                    // ≤5% breathe — no impulsive flashes.
-                    float breathe = 0.975f + 0.025f * (0.5f + 0.5f * Mathf.Sin(t * 0.45f));
-                    Color c = _accentBase;
-                    c.a = _accentBase.a * breathe;
-                    _accent.color = c;
-                }
-                else
-                {
-                    float pulse = 0.72f + 0.28f * (0.5f + 0.5f * Mathf.Sin(t * 2.1f));
-                    Color c = Color.Lerp(Palette.AccentDim, _accentBase, pulse);
-                    c.a = Mathf.Lerp(0.45f, 1f, pulse);
-                    _accent.color = c;
-                }
+                if (Sprite != null)
+                    Destroy(Sprite);
+                if (Tex != null)
+                    Destroy(Tex);
             }
         }
     }

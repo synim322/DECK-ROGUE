@@ -104,8 +104,8 @@ namespace DeckRogue.Core.Audio
                     "Пустое пальто у гардероба, пока эта пластинка громче.");
             if (mood == TrackMood.PrismChoir)
                 return Locale.Pick(
-                    "Buff: filter phrases pay +4 and loop snaps +3. Debuff: fuss hurts 4 more.",
-                    "Плюс: фразы фильтра дают +4, петля +3. Минус: суета бьёт ещё на 4.");
+                    "A rope of warm lamps while this record is louder.",
+                    "Трос тёплых ламп, пока эта пластинка громче.");
             if (mood == TrackMood.Ledger)
                 return Locale.Pick(
                     "Buff: a prepped clean pays +4. Debuff: a hot-swap fumble hurts 4 more.",
@@ -143,7 +143,7 @@ namespace DeckRogue.Core.Audio
             if (mood == TrackMood.SaltChrome)
                 return "SALT coat";
             if (mood == TrackMood.PrismChoir)
-                return "PRISM +filter −fuss";
+                return "PRISM lamps";
             if (mood == TrackMood.Ledger)
                 return "LEDGER +prep −swap";
             if (mood == TrackMood.Skywire)

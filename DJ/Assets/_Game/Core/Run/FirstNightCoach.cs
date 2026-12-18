@@ -1,4 +1,3 @@
-using System;
 using DeckRogue.Core;
 using DeckRogue.Core.Meta;
 
@@ -88,10 +87,32 @@ namespace DeckRogue.Core.Run
         public bool SpotlightVisible;
         public bool CratePicked;
         public bool DeckALive;
+
+        /// <summary>
+        /// The listen card is done. The client sets this once deck A has been
+        /// audible for about two seconds while that card is up. The coach does not count time.
+        /// </summary>
+        public bool Listened;
+
         public bool DeckBLive;
+
+        /// <summary>
+        /// Deck B is playing and its gain is at least <see cref="DeckRogue.Core.Scoring.DeckActionDetector.AudibleGain"/>.
+        /// A queued deck and a silent nudge do not set this.
+        /// </summary>
+        public bool DeckBHeard;
         public float Crossfader;
         public bool BassKilled;
-        public bool MixMoved;
+
+        /// <summary>
+        /// The filter knob moved. Satisfies only the filter spotlight.
+        /// </summary>
+        public bool FilterMoved;
+
+        /// <summary>
+        /// A stem fader moved. Satisfies only the stems spotlight.
+        /// </summary>
+        public bool StemsMoved;
         public bool LoopEngaged;
         public bool CueArmed;
         public bool HardCut;
@@ -106,7 +127,6 @@ namespace DeckRogue.Core.Run
     public sealed class FirstNightCoach
     {
         public const int MissingSpotlightLimit = 12;
-        private const float FaderMove = 0.12f;
 
         private readonly Step[] _steps;
         private int _index;
@@ -114,8 +134,6 @@ namespace DeckRogue.Core.Run
         private bool _shown;
         private bool _everShown;
         private bool _satisfiedOnEntry;
-        private bool _faderArmed;
-        private float _faderOrigin;
         private bool _pauseUsed;
         private int _missing;
 
@@ -267,12 +285,6 @@ namespace DeckRogue.Core.Run
                 _shown = true;
                 _everShown = true;
                 _satisfiedOnEntry = IsSatisfied(step, signals);
-                if (step.Spotlight == CoachSpotlight.Crossfader)
-                {
-                    _faderOrigin = signals.Crossfader;
-                    _faderArmed = true;
-                }
-
                 return;
             }
 
@@ -299,7 +311,6 @@ namespace DeckRogue.Core.Run
             _index++;
             _shown = false;
             _satisfiedOnEntry = false;
-            _faderArmed = false;
             _pauseUsed = false;
             _missing = 0;
             if (_index >= _steps.Length)
@@ -315,16 +326,17 @@ namespace DeckRogue.Core.Run
                 case CoachSpotlight.Crate:
                     return signals.CratePicked;
                 case CoachSpotlight.DeckAStart:
-                    return signals.DeckALive;
+                    return signals.Listened;
                 case CoachSpotlight.Crossfader:
-                    return _faderArmed && Math.Abs(signals.Crossfader - _faderOrigin) >= FaderMove;
+                    return signals.DeckBHeard;
                 case CoachSpotlight.DeckBStart:
                     return signals.DeckBLive;
                 case CoachSpotlight.Bass:
                     return signals.BassKilled;
                 case CoachSpotlight.Filter:
+                    return signals.FilterMoved;
                 case CoachSpotlight.Stems:
-                    return signals.MixMoved;
+                    return signals.StemsMoved;
                 case CoachSpotlight.Loop:
                     return signals.LoopEngaged;
                 case CoachSpotlight.Cue:
@@ -358,80 +370,52 @@ namespace DeckRogue.Core.Run
             return new[]
             {
                 new Step(
-                    CoachSpotlight.StartSet,
-                    Locale.Pick("Open the night", "Открой ночь"),
+                    CoachSpotlight.DeckAStart,
+                    Locale.Pick("Listen", "Слушай"),
                     Locale.Pick(
-                        "START SET starts the clock on this club. This first deck is play, stop, the crossfader, and bass. Raise HYPE to the target before the clock ends and the room clears.",
-                        "СТАРТ СЕТА запускает часы этого клуба. На первой деке — пуск, стоп, кроссфейдер и бас. Подними ХАЙП до цели, пока часы не кончились, и зал взят."),
+                        "The first record is already playing. All of it.",
+                        "Первая уже играет. Весь кусок."),
                     Locale.Pick(
-                        "The set is already running. START SET is what opens the clock.",
-                        "Сет уже идёт. СТАРТ СЕТА как раз и открывает часы."),
+                        "The first record is already playing. All of it.",
+                        "Первая уже играет. Весь кусок."),
                     true),
                 new Step(
                     CoachSpotlight.Crate,
-                    Locale.Pick("Pick a record", "Выбери пластинку"),
+                    Locale.Pick("Pick the second", "Возьми вторую"),
                     Locale.Pick(
-                        "Tap a chip in the record row. It queues onto Deck A and lands on the next phrase. The crossfader stays where you left it.",
-                        "Нажми фишку в ряду пластинок. Она встаёт в очередь на деку A и садится на следующей фразе. Кроссфейдер остаётся, где ты его оставил."),
+                        "Tap the chip. It lands on B.",
+                        "Нажми фишку. Она сядет на B."),
                     Locale.Pick(
-                        "A record is already queued. Those chips are how you pick the next one.",
-                        "Пластинка уже в очереди. Этими фишками выбираешь следующую."),
-                    true),
-                new Step(
-                    CoachSpotlight.DeckAStart,
-                    Locale.Pick("Put Deck A on the air", "Выведи деку A в эфир"),
-                    Locale.Pick(
-                        "START queues this deck for the next bar. It does not cut Deck B. STOP takes it off. Tap the deck window so the list above loads there. The disc still swaps the record on that deck.",
-                        "СТАРТ ставит эту деку на следующий такт. Деку B он не режет. СТОП снимает её. Нажми окно деки — список сверху сядет сюда. Диск по-прежнему меняет пластинку."),
-                    Locale.Pick(
-                        "Deck A is already on the air or waiting for the bar. START is what queues a silent deck.",
-                        "Дека A уже в эфире или ждёт такт. СТАРТ ставит молчащую деку в очередь."),
-                    true),
-                new Step(
-                    CoachSpotlight.Crossfader,
-                    Locale.Pick("Blend the two decks", "Смешай две деки"),
-                    Locale.Pick(
-                        "Drag the crossfader toward B to bring Deck B up, toward A to pull it back. It stays where you leave it. Loading a record never moves it.",
-                        "Тяни кроссфейдер к B, чтобы поднять деку B, к A — чтобы вернуть её. Он остаётся, где ты его отпустил. Загрузка пластинки его не двигает."),
-                    Locale.Pick(
-                        "You already moved the crossfader. Nudge it again if you want, or skip ahead.",
-                        "Ты уже двигал кроссфейдер. Сдвинь ещё раз или пропусти шаг."),
+                        "A second record is already on B.",
+                        "Вторая уже на B."),
                     true),
                 new Step(
                     CoachSpotlight.DeckBStart,
-                    Locale.Pick("Bring Deck B in", "Введи деку B"),
+                    Locale.Pick("Start B", "Старт B"),
+                    Locale.Pick("Press START.", "Нажми СТАРТ."),
                     Locale.Pick(
-                        "START on B queues that record for the next bar. Deck A keeps playing until the fader moves over. One deck comes in, the other goes out.",
-                        "СТАРТ на B ставит эту пластинку на следующий такт. Дека A играет, пока фейдер не уйдёт к B. Одна дека входит, другая уходит."),
+                        "Deck B is already queued or on the air.",
+                        "Дека B уже в очереди или в эфире."),
+                    true),
+                new Step(
+                    CoachSpotlight.Crossfader,
+                    Locale.Pick("Bring it in", "Введи её"),
                     Locale.Pick(
-                        "Deck B is already in. START is how a silent deck joins on the next bar.",
-                        "Дека B уже в миксе. СТАРТ вводит молчащую деку на следующем такте."),
+                        "Drag the fader until you hear it.",
+                        "Веди фейдер, пока её слышно."),
+                    Locale.Pick(
+                        "Deck B is already what you hear.",
+                        "Вторая пластинка уже слышна."),
                     true),
                 new Step(
                     CoachSpotlight.Bass,
-                    Locale.Pick("Mute one low end", "Заглуши один низ"),
+                    Locale.Pick("One low end", "Один низ"),
                     Locale.Pick(
-                        "BASS kills only the bass on that deck. Two lows at once muddy the floor. Mute the quieter deck. Tap it again to bring the low end back.",
-                        "БАС глушит только низ этой деки. Два низа сразу мутят пол. Заглуши более тихую деку. Нажми ещё раз — низ вернётся."),
+                        "Two lows fight. Press BASS on the one leaving.",
+                        "Два низа спорят. Нажми БАС у той, что уходит."),
                     Locale.Pick(
-                        "Bass is already muted on a deck. Each BASS button belongs to that deck only.",
-                        "Бас уже заглушен на одной деке. Кнопка БАС принадлежит только своей деке."),
-                    true),
-                new Step(
-                    CoachSpotlight.Hype,
-                    Locale.Pick("Hype is the goal", "Хайп — это цель"),
-                    Locale.Pick(
-                        "The number on the right is HYPE. Raise it to the target before the clock ends and the room clears. Clean transitions and drops raise it. A record this room knows lifts the crowd while it is the loudest deck.",
-                        "Число справа — ХАЙП. Подними его до цели, пока часы не кончились, и зал взят. Чистые переходы и дропы его поднимают. Пластинка, которую этот зал знает, поднимает толпу, пока она самая громкая."),
-                    "",
-                    false),
-                new Step(
-                    CoachSpotlight.Pause,
-                    Locale.Pick("Pause whenever", "Пауза в любой момент"),
-                    Locale.Pick(
-                        "PAUSE or Esc opens the menu. You can save the night and come back later. You are set. Mix the floor.",
-                        "ПАУЗА или Esc открывает меню. Ночь можно сохранить и вернуться позже. Ты готов. Своди пол."),
-                    "",
+                        "Bass is already muted on a deck.",
+                        "Бас уже заглушен на одной деке."),
                     true)
             };
         }
@@ -444,11 +428,11 @@ namespace DeckRogue.Core.Run
                     CoachSpotlight.Filter,
                     Locale.Pick("Roll the filter", "Крути фильтр"),
                     Locale.Pick(
-                        "FILTER is a new layer. Drag it to roll off the top of that deck. Knobs already on the booth stay.",
-                        "ФИЛЬТР — новый слой. Тяни его, чтобы срезать верх этой деки. Ручки, которые уже на пульте, остаются."),
+                        "Drag FILTER. The top of this deck rolls off.",
+                        "Тяни ФИЛЬТР. Верх этой деки срежется."),
                     Locale.Pick(
-                        "FILTER already moved. Knobs already on the booth stay.",
-                        "ФИЛЬТР уже сдвинут. Ручки, которые уже на пульте, остаются."),
+                        "FILTER already moved.",
+                        "ФИЛЬТР уже сдвинут."),
                     true)
             };
         }
@@ -461,11 +445,11 @@ namespace DeckRogue.Core.Run
                     CoachSpotlight.Stems,
                     Locale.Pick("Trim the stems", "Подрежь полосы"),
                     Locale.Pick(
-                        "PERC, MUSIC, and LINE are a new layer. Earlier knobs stay.",
-                        "УДАР, МУЗЫКА и ЛИНИЯ — новый слой. Прежние ручки остаются."),
+                        "Drag PERC, MUSIC, or LINE.",
+                        "Потяни УДАР, МУЗЫКУ или ЛИНИЮ."),
                     Locale.Pick(
-                        "A stem already moved. PERC, MUSIC, and LINE stay. Earlier knobs stay.",
-                        "Полоса уже сдвинута. УДАР, МУЗЫКА и ЛИНИЯ остаются. Прежние ручки остаются."),
+                        "A stem already moved.",
+                        "Полоса уже сдвинута."),
                     true)
             };
         }
@@ -478,11 +462,11 @@ namespace DeckRogue.Core.Run
                     CoachSpotlight.Loop,
                     Locale.Pick("Lock a loop", "Замкни петлю"),
                     Locale.Pick(
-                        "LOOP locks 1, 2, 4, or 8 bars on that deck. It is a new layer. Earlier knobs stay.",
-                        "ПЕТЛЯ замыкает 1, 2, 4 или 8 тактов на этой деке. Это новый слой. Прежние ручки остаются."),
+                        "Press LOOP for a 1/2/4-bar repeat. 8 exits the loop.",
+                        "ПЕТЛЯ повторяет 1/2/4 такта. 8 — выход из петли."),
                     Locale.Pick(
-                        "LOOP is already set. It locks 1, 2, 4, or 8 bars on that deck.",
-                        "ПЕТЛЯ уже стоит. Она замыкает 1, 2, 4 или 8 тактов на этой деке."),
+                        "LOOP is already set.",
+                        "ПЕТЛЯ уже стоит."),
                     true)
             };
         }
@@ -495,11 +479,11 @@ namespace DeckRogue.Core.Run
                     CoachSpotlight.Cue,
                     Locale.Pick("Mark the cue", "Отметь кью"),
                     Locale.Pick(
-                        "CUE marks the waiting deck ready now, before it is on the air. It is a new layer. Earlier knobs stay.",
-                        "КЬЮ отмечает ждущую деку готовой сейчас, до выхода в эфир. Это новый слой. Прежние ручки остаются."),
+                        "CUE resets the quiet deck on the next bar. Mix it in for the prepared-pass bonus.",
+                        "КЬЮ запустит тихую деку с начала на следующем такте. Введи её в микс для бонуса."),
                     Locale.Pick(
-                        "CUE is already set. The waiting deck is ready before it is on the air.",
-                        "КЬЮ уже стоит. Ждущая дека готова до выхода в эфир."),
+                        "CUE is already set.",
+                        "КЬЮ уже стоит."),
                     true)
             };
         }
@@ -512,11 +496,11 @@ namespace DeckRogue.Core.Run
                     CoachSpotlight.HardCut,
                     Locale.Pick("Cut across", "Режь сразу"),
                     Locale.Pick(
-                        "CUT throws the crossfader to the other side in one press. It is a new layer. Earlier knobs stay.",
-                        "РЕЗ перебрасывает кроссфейдер на другую сторону одним нажатием. Это новый слой. Прежние ручки остаются."),
+                        "Prepare the other deck, then CUT on the first beat of a phrase for +8.",
+                        "Подготовь вторую деку. РЕЗ на первой доле фразы даёт +8."),
                     Locale.Pick(
-                        "CUT already threw the crossfader. One press sends it to the other side.",
-                        "РЕЗ уже перебросил кроссфейдер. Одно нажатие отправляет его на другую сторону."),
+                        "CUT already threw the crossfader.",
+                        "РЕЗ уже перебросил фейдер."),
                     true)
             };
         }

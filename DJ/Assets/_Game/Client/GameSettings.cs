@@ -1,6 +1,9 @@
 using DeckRogue.Core;
 using DeckRogue.Core.Save;
 using UnityEngine;
+#if UNITY_WEBGL && !UNITY_EDITOR
+using System.Runtime.InteropServices;
+#endif
 
 namespace DeckRogue.Client
 {
@@ -57,29 +60,96 @@ namespace DeckRogue.Client
         }
 
         /// <summary>
-        /// Push resolution / fullscreen to the OS window.
-        /// Width/height 0 → native desktop size.
+        /// Desktop window: push resolution / fullscreen to the OS. Width/height 0 → native desktop size.
+        /// Browser and mobile stay on the pointer viewport and do not call <see cref="Screen.SetResolution"/>.
         /// </summary>
         public static void ApplyDisplay(bool fullscreen, int width, int height)
         {
             if (Application.isBatchMode)
                 return;
 
-            ResolveSize(ref width, ref height);
+            DisplayHost host = CurrentHost();
+            DisplayCommand command = DisplayFit.Command(host, fullscreen, width, height);
+            if (command.Surface == DisplaySurface.Viewport)
+            {
+                Fullscreen = command.Fullscreen;
+                int keptWidth = width < 0 ? 0 : width;
+                int keptHeight = height < 0 ? 0 : height;
+                if ((keptWidth == 0) != (keptHeight == 0))
+                {
+                    keptWidth = 0;
+                    keptHeight = 0;
+                }
+
+                ScreenWidth = keptWidth;
+                ScreenHeight = keptHeight;
+                try
+                {
+                    if (Screen.fullScreen != command.Fullscreen)
+                        Screen.fullScreen = command.Fullscreen;
+                }
+                catch (System.Exception)
+                {
+                    // Browser fullscreen without a click is rejected. The viewport stays put.
+                }
+
+                if (host == DisplayHost.Browser)
+                    FitBrowserCanvas();
+                DisplayRealign.Request();
+                return;
+            }
+
+            int windowWidth = command.Width;
+            int windowHeight = command.Height;
+            ResolveSize(ref windowWidth, ref windowHeight);
             Fullscreen = fullscreen;
-            ScreenWidth = width;
-            ScreenHeight = height;
+            ScreenWidth = windowWidth;
+            ScreenHeight = windowHeight;
 
             FullScreenMode mode = fullscreen
                 ? FullScreenMode.FullScreenWindow
                 : FullScreenMode.Windowed;
 
-            if (Screen.width == width
-                && Screen.height == height
+            if (Screen.width == windowWidth
+                && Screen.height == windowHeight
                 && Screen.fullScreenMode == mode)
                 return;
 
-            Screen.SetResolution(width, height, mode);
+            Screen.SetResolution(windowWidth, windowHeight, mode);
+            DisplayRealign.Request();
+        }
+
+        /// <summary>
+        /// WebGL player is the browser. Android and iOS are the device.
+        /// The editor stays desktop even when the active build target is WebGL.
+        /// </summary>
+        public static DisplayHost CurrentHost()
+        {
+            RuntimePlatform platform = Application.platform;
+            if (platform == RuntimePlatform.WebGLPlayer)
+                return DisplayHost.Browser;
+            if (platform == RuntimePlatform.Android || platform == RuntimePlatform.IPhonePlayer)
+                return DisplayHost.Mobile;
+            return DisplayHost.Desktop;
+        }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [DllImport("__Internal")]
+        private static extern void DeckRogue_FitCanvas();
+#endif
+
+        private static void FitBrowserCanvas()
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            try
+            {
+                DeckRogue_FitCanvas();
+            }
+            catch (System.Exception)
+            {
+                // A missing plugin must not fail the display apply.
+            }
+#endif
         }
 
         public static void ResolveSize(ref int width, ref int height)

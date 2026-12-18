@@ -3,8 +3,8 @@ using UnityEngine;
 namespace DeckRogue.Client
 {
     /// <summary>
-    /// Daytime hub street after the club. Flat panels only, back to front.
-    /// Leaves the control band, the header, and the booth door hole open.
+    /// Afternoon hub street after the club. Flat panels only, back to front.
+    /// Brick, awning, and lamps match the hub frame. The door holes stay put.
     /// </summary>
     public static class HubStreetScenery
     {
@@ -15,25 +15,24 @@ namespace DeckRogue.Client
 
         public static void Paint(Transform root)
         {
-            PaintSky(root);
-            PaintSun(root);
-            PaintClouds(root);
-            PaintRoofs(root);
             PaintStreet(root);
-            PaintShop(root);
-            PaintBooth(root);
-            PaintAlley(root);
+            var facade = ShellUi.Scenery(root, "DayStreet", Color.white);
+            facade.rectTransform.anchorMin = new Vector2(0f, 0.44f);
+            Box(root, "ShopSignBoard", DayLightPalette.Plate, 0.04f, 0.79f, 0.28f, 0.87f);
+            Box(root, "AlleySignBoard", DayLightPalette.Plate, 0.78f, 0.78f, 0.96f, 0.86f);
             PaintChoices(root);
         }
 
         private static void PaintSky(Transform root)
         {
-            Grad(root, "ScenerySky", DayLightPalette.SkyTop, DayLightPalette.SkyLow, 0f, 0.62f, 1f, 1f);
+            // Two flat bands. Blue above, a lighter blue at the roofs. No wash.
+            Box(root, "ScenerySky", DayLightPalette.SkyTop, 0f, 0.62f, 1f, 1f);
+            Box(root, "SceneryHorizon", DayLightPalette.SkyLow, 0f, 0.62f, 1f, 0.74f);
         }
 
         private static void PaintSun(Transform root)
         {
-            // Round on the 1920×1080 reference. Sits in the sky notch above the booth door.
+            // Afternoon sun in the sky notch above the booth door. Round on 1920×1080.
             const float cx = 0.548f;
             const float cy = 0.880f;
             float arm = 15f / 1920f;
@@ -67,7 +66,7 @@ namespace DeckRogue.Client
             float[] top = { 0.71f, 0.74f, 0.675f, 0.725f, 0.70f, 0.74f, 0.665f, 0.735f, 0.69f, 0.72f, 0.68f };
             for (int i = 0; i < x0.Length; i++)
             {
-                Color color = (i % 2 == 0) ? DayLightPalette.Ink : DayLightPalette.BrickShade;
+                Color color = (i % 2 == 0) ? DayLightPalette.Brick : DayLightPalette.BrickShade;
                 Box(root, "SceneryRoof" + i, color, x0[i], 0.66f, x1[i], top[i]);
                 if (i % 3 == 0)
                 {
@@ -79,11 +78,20 @@ namespace DeckRogue.Client
             }
 
             // Stepped gable in the gap between booth and alley.
-            Box(root, "SceneryGable0", DayLightPalette.Ink, 0.675f, 0.66f, 0.735f, 0.70f);
+            Box(root, "SceneryGable0", DayLightPalette.Brick, 0.675f, 0.66f, 0.735f, 0.70f);
             Box(root, "SceneryGable1", DayLightPalette.BrickShade, 0.688f, 0.70f, 0.722f, 0.728f);
-            Box(root, "SceneryGable2", DayLightPalette.Ink, 0.698f, 0.728f, 0.712f, 0.748f);
+            Box(root, "SceneryGable2", DayLightPalette.Brick, 0.698f, 0.728f, 0.712f, 0.748f);
             Box(root, "SceneryAntenna", DayLightPalette.Ink, 0.704f, 0.748f, 0.708f, 0.772f);
             Box(root, "SceneryAntennaArm", DayLightPalette.Ink, 0.696f, 0.766f, 0.716f, 0.770f);
+        }
+
+        private static void PaintTree(Transform root)
+        {
+            // Left canopy. Stays off the shop sign letters.
+            Box(root, "SceneryTrunk", DayLightPalette.WoodDark, 0.006f, 0.66f, 0.020f, 0.78f);
+            Box(root, "SceneryCanopyA", DayLightPalette.LeafDark, 0.000f, 0.72f, 0.040f, 0.80f);
+            Box(root, "SceneryCanopyB", DayLightPalette.Leaf, 0.000f, 0.76f, 0.048f, 0.86f);
+            Box(root, "SceneryCanopyC", DayLightPalette.LeafDark, 0.008f, 0.82f, 0.042f, 0.90f);
         }
 
         private static void PaintStreet(Transform root)
@@ -174,8 +182,12 @@ namespace DeckRogue.Client
                 Box(root, "SceneryAwningTab" + i, color, x, 0.708f, x + 0.022f, 0.742f);
             }
 
-            Box(root, "SceneryShopSignFrame", DayLightPalette.WoodDark, 0.032f, 0.772f, 0.288f, 0.888f);
-            Box(root, "SceneryShopSign", DayLightPalette.Paper, 0.04f, 0.78f, 0.28f, 0.88f);
+            // Dark sign band. The locale word is drawn later, in white.
+            Box(root, "SceneryShopSignFrame", DayLightPalette.Ink, 0.032f, 0.772f, 0.288f, 0.888f);
+            Box(root, "SceneryShopSign", DayLightPalette.Plate, 0.04f, 0.78f, 0.28f, 0.88f);
+            Box(root, "SceneryShopPhoneBand", DayLightPalette.Paper, 0.050f, 0.842f, 0.078f, 0.856f);
+            Box(root, "SceneryShopPhoneL", DayLightPalette.Paper, 0.048f, 0.808f, 0.062f, 0.848f);
+            Box(root, "SceneryShopPhoneR", DayLightPalette.Paper, 0.068f, 0.808f, 0.082f, 0.848f);
         }
 
         private static void PaintWindow(Transform root, string name, float x0, float y0, float x1, float y1, bool deck)
@@ -198,6 +210,10 @@ namespace DeckRogue.Client
             else
             {
                 PaintShine(root, name + "Shine", ix0, iy0, mid, iy1);
+                float cx = (ix0 + mid) * 0.5f;
+                float cy = (iy0 + iy1) * 0.55f;
+                Disc(root, name + "Record", DayLightPalette.Ink, cx, cy, 16f);
+                Disc(root, name + "Label", DayLightPalette.Sun, cx, cy, 6f);
             }
         }
 
@@ -272,13 +288,34 @@ namespace DeckRogue.Client
             PaintStack(root, "ScenerySpkR", 0.606f, 0.575f, 0.644f, 0.782f);
             PaintPoster(root);
 
-            Grad(root, "SceneryBoothLeak", DayLightPalette.BoothGlow, DayLightPalette.Concrete, 0.42f, 0.568f, 0.58f, 0.612f);
-            Box(root, "SceneryBoothSlit", DayLightPalette.BoothGlow, 0.43f, 0.598f, 0.57f, 0.614f);
+            // Warm slit in the dark door, the lamp from the hub frame.
+            Box(root, "SceneryBoothLeak", DayLightPalette.Sun, 0.44f, 0.578f, 0.56f, 0.608f);
+            Box(root, "SceneryBoothSlit", DayLightPalette.SunCore, 0.46f, 0.586f, 0.54f, 0.602f);
+            PaintLamp(root, "SceneryLampL", 0.372f, 0.78f);
+            PaintLamp(root, "SceneryLampR", 0.628f, 0.78f);
+            PaintEqualizer(root);
 
             Box(root, "SceneryBoothFrameL", DayLightPalette.Wood, 0.386f, 0.608f, HoleX0, 0.866f);
             Box(root, "SceneryBoothFrameR", DayLightPalette.Wood, HoleX1, 0.608f, 0.614f, 0.866f);
             Box(root, "SceneryBoothFrameT", DayLightPalette.Wood, 0.386f, HoleY1, 0.614f, 0.866f);
             Box(root, "SceneryBoothFrameB", DayLightPalette.Wood, 0.386f, 0.608f, 0.614f, HoleY0);
+        }
+
+        private static void PaintLamp(Transform root, string name, float x, float y)
+        {
+            Box(root, name + "Arm", DayLightPalette.Ink, x - 0.003f, y + 0.012f, x + 0.003f, y + 0.046f);
+            Disc(root, name, DayLightPalette.Sun, x, y, 12f);
+            Disc(root, name + "Core", DayLightPalette.SunCore, x, y, 5f);
+        }
+
+        private static void PaintEqualizer(Transform root)
+        {
+            float[] height = { 0.018f, 0.030f, 0.014f, 0.026f };
+            for (int i = 0; i < height.Length; i++)
+            {
+                float x = 0.358f + i * 0.010f;
+                Box(root, "SceneryEq" + i, DayLightPalette.BoothGlow, x, 0.830f, x + 0.006f, 0.830f + height[i]);
+            }
         }
 
         private static void PaintStack(Transform root, string name, float x0, float y0, float x1, float y1)
@@ -311,7 +348,7 @@ namespace DeckRogue.Client
         {
             Box(root, "SceneryAlleyShadow", DayLightPalette.Shadow, 0.73f, 0.342f, 0.99f, 0.364f);
             Box(root, "SceneryAlleyNear", DayLightPalette.AlleyDark, 0.74f, 0.36f, 0.98f, 0.90f);
-            Grad(root, "SceneryAlleyRecess", DayLightPalette.AlleyDark, DayLightPalette.AlleyDeep, 0.802f, 0.64f, 0.97f, 0.778f);
+            Box(root, "SceneryAlleyRecess", DayLightPalette.AlleyDeep, 0.802f, 0.64f, 0.97f, 0.778f);
             Box(root, "SceneryAlleyCap", DayLightPalette.AlleyDeep, 0.74f, 0.872f, 0.98f, 0.90f);
 
             Box(root, "SceneryAlleyWall", DayLightPalette.AlleyDark, 0.74f, 0.36f, 0.792f, 0.90f);
@@ -334,7 +371,12 @@ namespace DeckRogue.Client
             Box(root, "SceneryPuddleShine", DayLightPalette.GlassShine, 0.862f, 0.382f, 0.90f, 0.39f);
 
             Box(root, "SceneryAlleySignFrame", DayLightPalette.Copper, 0.768f, 0.768f, 0.972f, 0.872f);
-            Box(root, "SceneryAlleySign", DayLightPalette.Ink, 0.78f, 0.78f, 0.96f, 0.86f);
+            Box(root, "SceneryAlleySign", DayLightPalette.Plate, 0.78f, 0.78f, 0.96f, 0.86f);
+            // Laundry line above the alley sign.
+            Box(root, "SceneryLaundryLine", DayLightPalette.Ink, 0.80f, 0.892f, 0.96f, 0.898f);
+            Box(root, "SceneryLaundryA", DayLightPalette.Awning, 0.82f, 0.876f, 0.85f, 0.898f);
+            Box(root, "SceneryLaundryB", DayLightPalette.Paper, 0.86f, 0.878f, 0.89f, 0.898f);
+            Box(root, "SceneryLaundryC", DayLightPalette.BoothGlow, 0.90f, 0.874f, 0.93f, 0.898f);
         }
 
         private static void PaintCrate(Transform root)
@@ -356,10 +398,13 @@ namespace DeckRogue.Client
 
             // Runner stops on the hole line. The door rectangle above stays empty.
             Box(root, "SceneryChoiceBooth", DayLightPalette.Concrete, 0.42f, 0.48f, 0.58f, HoleY0);
+            Box(root, "SceneryStep0", DayLightPalette.BrickShade, 0.42f, 0.50f, 0.58f, 0.508f);
+            Box(root, "SceneryStep1", DayLightPalette.BrickShade, 0.42f, 0.54f, 0.58f, 0.548f);
+            Box(root, "SceneryStep2", DayLightPalette.BrickShade, 0.42f, 0.58f, 0.58f, 0.588f);
             Box(root, "SceneryChoiceBoothEdgeL", DayLightPalette.Copper, 0.42f, 0.48f, 0.428f, HoleY0);
             Box(root, "SceneryChoiceBoothEdgeR", DayLightPalette.Copper, 0.572f, 0.48f, 0.58f, HoleY0);
 
-            Box(root, "SceneryChoiceAlley", DayLightPalette.SamoyedBiscuit, 0.54f, 0.34f, 0.88f, 0.48f);
+            Box(root, "SceneryChoiceAlley", DayLightPalette.Lane, 0.54f, 0.34f, 0.88f, 0.48f);
             Box(root, "SceneryChoiceAlleyEdge", DayLightPalette.Copper, 0.54f, 0.472f, 0.88f, 0.48f);
             Box(root, "SceneryChoiceAlleyCurb", DayLightPalette.Copper, 0.54f, 0.34f, 0.88f, 0.348f);
 
@@ -391,7 +436,7 @@ namespace DeckRogue.Client
             ChevronRight(root, "SceneryChoiceAlleyMark2", 0.84f, 0.385f);
 
             // Paw at the alley mouth. Dog sprite is drawn later and stays the hero.
-            Box(root, "SceneryChoicePaw", DayLightPalette.Ink, 0.796f, 0.418f, 0.826f, 0.444f);
+            Box(root, "SceneryChoicePaw", DayLightPalette.SamoyedShade, 0.796f, 0.418f, 0.826f, 0.444f);
             Toe(root, "SceneryChoiceToe0", 0.786f, 0.446f);
             Toe(root, "SceneryChoiceToe1", 0.804f, 0.454f);
             Toe(root, "SceneryChoiceToe2", 0.822f, 0.446f);
@@ -402,9 +447,9 @@ namespace DeckRogue.Client
         {
             const float w = 0.022f;
             const float h = 0.036f;
-            Box(root, name + "A", DayLightPalette.Awning, x, y - h * 0.45f, x + w * 1.15f, y + h * 0.45f);
-            Box(root, name + "B", DayLightPalette.Awning, x + w, y + h * 0.05f, x + w * 2.5f, y + h * 0.95f);
-            Box(root, name + "C", DayLightPalette.Awning, x + w, y - h * 0.95f, x + w * 2.5f, y - h * 0.05f);
+            Box(root, name + "A", DayLightPalette.BoothGlow, x, y - h * 0.45f, x + w * 1.15f, y + h * 0.45f);
+            Box(root, name + "B", DayLightPalette.BoothGlow, x + w, y + h * 0.05f, x + w * 2.5f, y + h * 0.95f);
+            Box(root, name + "C", DayLightPalette.BoothGlow, x + w, y - h * 0.95f, x + w * 2.5f, y - h * 0.05f);
         }
 
         private static void ChevronUp(Transform root, string name, float x, float y)
@@ -420,17 +465,17 @@ namespace DeckRogue.Client
         {
             const float w = 0.022f;
             const float h = 0.036f;
-            Box(root, name + "A", DayLightPalette.Ink, x - w * 1.15f, y - h * 0.45f, x, y + h * 0.45f);
-            Box(root, name + "B", DayLightPalette.Ink, x - w * 2.5f, y + h * 0.05f, x - w, y + h * 0.95f);
-            Box(root, name + "C", DayLightPalette.Ink, x - w * 2.5f, y - h * 0.95f, x - w, y - h * 0.05f);
+            Box(root, name + "A", DayLightPalette.BoothGlow, x - w * 1.15f, y - h * 0.45f, x, y + h * 0.45f);
+            Box(root, name + "B", DayLightPalette.BoothGlow, x - w * 2.5f, y + h * 0.05f, x - w, y + h * 0.95f);
+            Box(root, name + "C", DayLightPalette.BoothGlow, x - w * 2.5f, y - h * 0.95f, x - w, y - h * 0.05f);
         }
 
         private static void Toe(Transform root, string name, float x, float y)
         {
             const float w = 0.014f;
             const float h = 0.018f;
-            Box(root, name + "Rim", DayLightPalette.Ink, x, y, x + w, y + h);
-            Box(root, name, DayLightPalette.Paper, x + 0.003f, y + 0.004f, x + w - 0.003f, y + h - 0.003f);
+            Box(root, name + "Rim", DayLightPalette.SamoyedRim, x, y, x + w, y + h);
+            Box(root, name, DayLightPalette.Samoyed, x + 0.003f, y + 0.004f, x + w - 0.003f, y + h - 0.003f);
         }
 
         private static void Disc(Transform parent, string name, Color color, float cx, float cy, float radiusPx)
@@ -446,18 +491,6 @@ namespace DeckRogue.Client
                 float rowRx = rx * span[i];
                 Box(parent, name + i, color, cx - rowRx, y0, cx + rowRx, y1);
             }
-        }
-
-        private static void Grad(Transform parent, string name, Color top, Color bottom, float x0, float y0, float x1, float y1)
-        {
-            var host = new GameObject(name);
-            host.transform.SetParent(parent, false);
-            RectTransform rect = host.AddComponent<RectTransform>();
-            rect.anchorMin = new Vector2(x0, y0);
-            rect.anchorMax = new Vector2(x1, y1);
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
-            ShellUi.VerticalGradient(host.transform, name + "Wash", top, bottom);
         }
 
         private static void Box(Transform parent, string name, Color color, float x0, float y0, float x1, float y1)

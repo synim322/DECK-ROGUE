@@ -4,9 +4,9 @@ using UnityEngine.UI;
 namespace DeckRogue.Client
 {
     /// <summary>
-    /// Daytime hub hero and the alley dog, flat panels only.
+    /// Afternoon hub hero and the waiting dog, flat panels only.
+    /// Cyan hair, navy jacket, white shoes. The dog coat is tan.
     /// The street walker repositions the DJ root by rewriting its anchors.
-    /// Parts fill that root from the soles up.
     /// </summary>
     public static class HubCastArt
     {
@@ -53,13 +53,13 @@ namespace DeckRogue.Client
             Part(dj, "LockR", DayLightPalette.Hair, 0.66f, 0.76f, 0.82f, 0.94f);
             Part(dj, "BangL", DayLightPalette.Hair, 0.30f, 0.84f, 0.46f, 0.94f);
             Part(dj, "BangR", DayLightPalette.Hair, 0.54f, 0.86f, 0.70f, 0.94f);
-            Part(dj, "Band", DayLightPalette.Paper, 0.24f, 0.90f, 0.76f, 0.965f);
+            Part(dj, "Band", DayLightPalette.Ink, 0.24f, 0.90f, 0.76f, 0.965f);
             Part(dj, "BandLite", DayLightPalette.BoothGlow, 0.30f, 0.915f, 0.70f, 0.950f);
-            Part(dj, "StemL", DayLightPalette.Paper, 0.16f, 0.84f, 0.28f, 0.94f);
-            Part(dj, "StemR", DayLightPalette.Paper, 0.68f, 0.84f, 0.78f, 0.95f);
-            Part(dj, "CupL", DayLightPalette.Paper, 0.08f, 0.70f, 0.30f, 0.88f);
+            Part(dj, "StemL", DayLightPalette.Ink, 0.16f, 0.84f, 0.28f, 0.94f);
+            Part(dj, "StemR", DayLightPalette.Ink, 0.68f, 0.84f, 0.78f, 0.95f);
+            Part(dj, "CupL", DayLightPalette.Ink, 0.08f, 0.70f, 0.30f, 0.88f);
             Part(dj, "CanL", DayLightPalette.BoothGlow, 0.13f, 0.75f, 0.25f, 0.84f);
-            Part(dj, "CupR", DayLightPalette.Paper, 0.62f, 0.70f, 0.80f, 0.88f);
+            Part(dj, "CupR", DayLightPalette.Ink, 0.62f, 0.70f, 0.80f, 0.88f);
             Part(dj, "CanR", DayLightPalette.BoothGlow, 0.66f, 0.75f, 0.76f, 0.84f);
             Part(dj, "Tuft", DayLightPalette.Hair, 0.44f, 0.93f, 0.62f, 1.00f);
 

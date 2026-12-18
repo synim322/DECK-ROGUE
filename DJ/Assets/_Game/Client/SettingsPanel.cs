@@ -21,6 +21,19 @@ namespace DeckRogue.Client
         private readonly Resolution[] _resolutions;
         private int _resolutionIndex;
 
+        private static readonly Color Void = Hex("12101C");
+        private static readonly Color Panel = Hex("161222");
+        private static readonly Color DeckEdge = Hex("3EC4FF");
+        private static readonly Color Ink = Hex("F4F1EA");
+        private static readonly Color Chip = Hex("221E36");
+        private static readonly Color ChipHover = Hex("2E2948");
+        private static readonly Color ChipPress = Hex("100E18");
+        private static readonly Color ChipEdge = Hex("C8C5D4");
+        private static readonly Color Confirm = Hex("1F8A5B");
+        private static readonly Color ConfirmHover = Hex("2A9D68");
+        private static readonly Color ConfirmPress = Hex("146844");
+        private static readonly Color SliderFill = Hex("3EC4FF");
+
         public SettingsPanel(Transform parent, SettingsData source, System.Action onApplied)
         {
             _onApplied = onApplied;
@@ -37,11 +50,9 @@ namespace DeckRogue.Client
             rootRect.offsetMin = Vector2.zero;
             rootRect.offsetMax = Vector2.zero;
 
-            ShellUi.FullBleed(_root.transform, "Dim", new Color(0.02f, 0.03f, 0.05f, 0.92f));
-
-            Color ink = new Color(0.86f, 0.95f, 1f, 1f);
-            Color face = new Color(0.16f, 0.2f, 0.3f, 1f);
-            Color accent = new Color(0.22f, 0.55f, 0.5f, 1f);
+            ShellUi.FullBleed(_root.transform, "Dim", Void);
+            ShellUi.Scenery(_root.transform, "NightStudio", new Color(0.46f, 0.46f, 0.58f));
+            Deck(_root.transform, "Deck", new Vector2(0.05f, 0.03f), new Vector2(0.95f, 0.99f));
 
             ShellUi.Label(
                 _root.transform,
@@ -49,7 +60,7 @@ namespace DeckRogue.Client
                 Locale.Pick("Settings", "Настройки"),
                 48,
                 TextAnchor.MiddleCenter,
-                ink,
+                Ink,
                 new Vector2(0.1f, 0.90f),
                 new Vector2(0.9f, 0.98f));
 
@@ -59,7 +70,7 @@ namespace DeckRogue.Client
                 Locale.Pick("Music", "Музыка"),
                 24,
                 TextAnchor.MiddleLeft,
-                ink,
+                Ink,
                 new Vector2(0.10f, 0.80f),
                 new Vector2(0.30f, 0.87f));
             _music = ShellUi.VolumeSlider(
@@ -69,6 +80,7 @@ namespace DeckRogue.Client
                 new Vector2(0.32f, 0.81f),
                 new Vector2(0.90f, 0.86f));
             _music.onValueChanged.AddListener(v => _draft.MusicVolume = v);
+            TintSlider(_music);
 
             ShellUi.Label(
                 _root.transform,
@@ -76,7 +88,7 @@ namespace DeckRogue.Client
                 Locale.Pick("SFX", "Эффекты"),
                 24,
                 TextAnchor.MiddleLeft,
-                ink,
+                Ink,
                 new Vector2(0.10f, 0.72f),
                 new Vector2(0.30f, 0.79f));
             _sfx = ShellUi.VolumeSlider(
@@ -86,6 +98,7 @@ namespace DeckRogue.Client
                 new Vector2(0.32f, 0.73f),
                 new Vector2(0.90f, 0.78f));
             _sfx.onValueChanged.AddListener(v => _draft.SfxVolume = v);
+            TintSlider(_sfx);
 
             ShellUi.Label(
                 _root.transform,
@@ -93,7 +106,7 @@ namespace DeckRogue.Client
                 Locale.Pick("UI Scale", "Масштаб"),
                 24,
                 TextAnchor.MiddleLeft,
-                ink,
+                Ink,
                 new Vector2(0.10f, 0.64f),
                 new Vector2(0.30f, 0.71f));
             float scaleNorm = (_draft.UiScale - 0.75f) / 0.75f;
@@ -104,6 +117,7 @@ namespace DeckRogue.Client
                 new Vector2(0.32f, 0.65f),
                 new Vector2(0.90f, 0.70f));
             _uiScale.onValueChanged.AddListener(v => _draft.UiScale = 0.75f + v * 0.75f);
+            TintSlider(_uiScale);
 
             _fullscreenLabel = ShellUi.Label(
                 _root.transform,
@@ -111,9 +125,10 @@ namespace DeckRogue.Client
                 FullscreenCaption(_draft.Fullscreen),
                 24,
                 TextAnchor.MiddleLeft,
-                ink,
+                Ink,
                 new Vector2(0.10f, 0.54f),
                 new Vector2(0.52f, 0.62f));
+            DrawChipEdge(_root.transform, "FullscreenEdge", new Vector2(0.56f, 0.55f), new Vector2(0.90f, 0.61f));
             ShellUi.Button(
                 _root.transform,
                 "FullscreenToggle",
@@ -121,8 +136,8 @@ namespace DeckRogue.Client
                 24,
                 new Vector2(0.56f, 0.55f),
                 new Vector2(0.90f, 0.61f),
-                face,
-                ink,
+                Chip,
+                Ink,
                 () =>
                 {
                     _draft.Fullscreen = !_draft.Fullscreen;
@@ -135,19 +150,23 @@ namespace DeckRogue.Client
                 ResolutionCaption(),
                 24,
                 TextAnchor.MiddleLeft,
-                ink,
+                Ink,
                 new Vector2(0.10f, 0.44f),
                 new Vector2(0.52f, 0.52f));
-            ShellUi.Button(
+            DrawChipEdge(_root.transform, "ResolutionEdge", new Vector2(0.56f, 0.45f), new Vector2(0.90f, 0.51f));
+            bool desktopHost = GameSettings.CurrentHost() == DisplayHost.Desktop;
+            Button resolutionCycle = ShellUi.Button(
                 _root.transform,
                 "ResolutionCycle",
-                Locale.Pick("Change", "Другое"),
+                desktopHost ? Locale.Pick("Change", "Другое") : "—",
                 24,
                 new Vector2(0.56f, 0.45f),
                 new Vector2(0.90f, 0.51f),
-                face,
-                ink,
+                Chip,
+                Ink,
                 CycleResolution);
+            if (!desktopHost)
+                resolutionCycle.interactable = false;
 
             _flashLabel = ShellUi.Label(
                 _root.transform,
@@ -155,9 +174,10 @@ namespace DeckRogue.Client
                 FlashCaption(_draft.ReducedFlashing),
                 22,
                 TextAnchor.MiddleLeft,
-                ink,
+                Ink,
                 new Vector2(0.10f, 0.34f),
                 new Vector2(0.52f, 0.42f));
+            DrawChipEdge(_root.transform, "FlashEdge", new Vector2(0.56f, 0.35f), new Vector2(0.90f, 0.41f));
             ShellUi.Button(
                 _root.transform,
                 "FlashToggle",
@@ -165,8 +185,8 @@ namespace DeckRogue.Client
                 24,
                 new Vector2(0.56f, 0.35f),
                 new Vector2(0.90f, 0.41f),
-                face,
-                ink,
+                Chip,
+                Ink,
                 () =>
                 {
                     _draft.ReducedFlashing = !_draft.ReducedFlashing;
@@ -179,9 +199,10 @@ namespace DeckRogue.Client
                 LangCaption(_draft.Language),
                 22,
                 TextAnchor.MiddleLeft,
-                ink,
+                Ink,
                 new Vector2(0.10f, 0.24f),
                 new Vector2(0.52f, 0.32f));
+            DrawChipEdge(_root.transform, "LangEdge", new Vector2(0.56f, 0.25f), new Vector2(0.90f, 0.31f));
             ShellUi.Button(
                 _root.transform,
                 "LangToggle",
@@ -189,8 +210,8 @@ namespace DeckRogue.Client
                 24,
                 new Vector2(0.56f, 0.25f),
                 new Vector2(0.90f, 0.31f),
-                face,
-                ink,
+                Chip,
+                Ink,
                 () =>
                 {
                     SettingsData next = _draft.Clone();
@@ -211,10 +232,13 @@ namespace DeckRogue.Client
                 30,
                 new Vector2(0.18f, 0.08f),
                 new Vector2(0.48f, 0.18f),
-                accent,
-                ink,
+                Confirm,
+                ConfirmHover,
+                ConfirmPress,
+                Ink,
                 ApplyAndClose);
 
+            DrawChipEdge(_root.transform, "BackEdge", new Vector2(0.52f, 0.08f), new Vector2(0.82f, 0.18f));
             ShellUi.Button(
                 _root.transform,
                 "Back",
@@ -222,8 +246,8 @@ namespace DeckRogue.Client
                 28,
                 new Vector2(0.52f, 0.08f),
                 new Vector2(0.82f, 0.18f),
-                face,
-                ink,
+                Chip,
+                Ink,
                 DestroyOnly);
 
             ShellUi.RepaintTexts();
@@ -235,8 +259,56 @@ namespace DeckRogue.Client
                 Object.Destroy(_root);
         }
 
+        private static void Deck(Transform parent, string name, Vector2 min, Vector2 max)
+        {
+            ShellUi.Panel(parent, name + "Edge", new Color(0.59f, 0.55f, 0.69f, 0.18f), min, max);
+            Image face = ShellUi.Panel(parent, name, new Color(Panel.r, Panel.g, Panel.b, 0.92f), min, max);
+            face.rectTransform.offsetMin = new Vector2(2f, 2f);
+            face.rectTransform.offsetMax = new Vector2(-2f, -2f);
+        }
+
+        private static void DrawChipEdge(Transform parent, string name, Vector2 min, Vector2 max)
+        {
+            Image edge = ShellUi.Panel(parent, name, ChipEdge, min, max);
+            RectTransform rect = edge.rectTransform;
+            rect.offsetMin = new Vector2(-2f, -2f);
+            rect.offsetMax = new Vector2(2f, 2f);
+        }
+
+        /// <summary>
+        /// ShellUi slider ships a teal fill. Retint it to the booth cyan without replacing the widget.
+        /// </summary>
+        private static void TintSlider(Slider slider)
+        {
+            if (slider == null)
+                return;
+            Image track = slider.GetComponent<Image>();
+            if (track != null)
+                track.color = Panel;
+            if (slider.fillRect != null)
+            {
+                Image fill = slider.fillRect.GetComponent<Image>();
+                if (fill != null)
+                    fill.color = SliderFill;
+            }
+
+            Image handle = slider.targetGraphic as Image;
+            if (handle != null)
+                handle.color = Ink;
+        }
+
+        private static Color Hex(string hex)
+        {
+            if (ColorUtility.TryParseHtmlString("#" + hex, out Color c))
+                return c;
+            return Color.magenta;
+        }
+
         private void CycleResolution()
         {
+            if (GameSettings.CurrentHost() != DisplayHost.Desktop)
+                return;
+
             if (_resolutions == null || _resolutions.Length == 0)
                 return;
 
@@ -298,13 +370,23 @@ namespace DeckRogue.Client
                 }
             }
 
-            _draft.ScreenWidth = _resolutions[best].width;
-            _draft.ScreenHeight = _resolutions[best].height;
+            if (GameSettings.CurrentHost() == DisplayHost.Desktop)
+            {
+                _draft.ScreenWidth = _resolutions[best].width;
+                _draft.ScreenHeight = _resolutions[best].height;
+            }
+
             return best;
         }
 
         private string ResolutionCaption()
         {
+            DisplayHost host = GameSettings.CurrentHost();
+            if (host == DisplayHost.Browser)
+                return Locale.Pick("Resolution: browser window", "Разрешение: окно браузера");
+            if (host == DisplayHost.Mobile)
+                return Locale.Pick("Resolution: device", "Разрешение: экран устройства");
+
             if (_resolutions == null || _resolutions.Length == 0)
                 return Locale.Pick("Resolution: native", "Разрешение: как у экрана");
 

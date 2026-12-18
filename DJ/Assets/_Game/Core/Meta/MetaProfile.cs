@@ -46,9 +46,16 @@ namespace DeckRogue.Core.Meta
             }
         }
 
+        public bool HasPurchasePrerequisites(string id)
+        {
+            return id != DeckCatalog.HardCutId || (Owns(DeckCatalog.FilterId)
+                && Owns(DeckCatalog.StemsId) && Owns(DeckCatalog.LoopId) && Owns(DeckCatalog.CueId));
+        }
+
         public bool Owns(string id)
         {
-            return Contains(_document.OwnedDeckIds, id) || Contains(_document.OwnedItemIds, id);
+            return Contains(_document.OwnedDeckIds, id) || Contains(_document.OwnedItemIds, id)
+                || (DeckCatalog.IsDeck(id) && Contains(_document.OwnedDeckIds, DeckCatalog.HardCutId));
         }
 
         /// <summary>
@@ -84,7 +91,7 @@ namespace DeckRogue.Core.Meta
             int price;
             if (!DeckCatalog.TryGetPrice(id, out price))
                 return false;
-            if (Owns(id))
+            if (Owns(id) || !HasPurchasePrerequisites(id))
                 return false;
             if (_document.MetaCoins < price)
                 return false;
@@ -103,7 +110,7 @@ namespace DeckRogue.Core.Meta
         {
             if (!DeckCatalog.IsDeck(deckId))
                 return false;
-            if (!Contains(_document.OwnedDeckIds, deckId))
+            if (!Owns(deckId))
                 return false;
 
             _document.EquippedDeckId = deckId;

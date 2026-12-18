@@ -13,13 +13,13 @@ namespace DeckRogue.Audio
     /// </summary>
     public sealed class BoothCoachOverlay
     {
-        private static readonly Color Dim = new Color(0.02f, 0.03f, 0.05f, 0.72f);
-        private static readonly Color Card = new Color(0.07f, 0.09f, 0.13f, 0.96f);
-        private static readonly Color Accent = Hex(0x7CF0FF);
+        private static readonly Color Dim = new Color(0.02f, 0.02f, 0.05f, 0.72f);
+        private static readonly Color Card = new Color(0.07f, 0.06f, 0.12f, 0.96f);
+        private static readonly Color Accent = Hex(0x5EB2FF);
         private static readonly Color Ink = Hex(0xF7F4EA);
-        private static readonly Color Muted = new Color(0.62f, 0.68f, 0.74f, 1f);
-        private static readonly Color Cta = Hex(0x1A5C5A);
-        private static readonly Color Quiet = new Color(0.16f, 0.20f, 0.28f, 1f);
+        private static readonly Color Muted = new Color(0.62f, 0.64f, 0.72f, 1f);
+        private static readonly Color Cta = Hex(0x1A786C);
+        private static readonly Color Quiet = new Color(0.14f, 0.13f, 0.20f, 1f);
 
         private static readonly Rect[] Slots =
         {
@@ -105,10 +105,13 @@ namespace DeckRogue.Audio
             accent.raycastTarget = false;
             Anchor(accent.rectTransform, 0f, 0.94f, 1f, 1f);
 
-            _eyebrow = ShellUi.Label(card.transform, "Eyebrow", Locale.Pick("FIRST NIGHT", "ПЕРВАЯ НОЧЬ"), 16, TextAnchor.MiddleLeft, Accent, new Vector2(0.06f, 0.78f), new Vector2(0.94f, 0.94f));
-            _title = ShellUi.Label(card.transform, "Title", "", 26, TextAnchor.MiddleLeft, Ink, new Vector2(0.06f, 0.60f), new Vector2(0.94f, 0.80f));
+            _eyebrow = ShellUi.Label(card.transform, "Eyebrow", Locale.Pick("FIRST NIGHT", "ПЕРВАЯ НОЧЬ"), 16, TextAnchor.MiddleLeft, Accent, new Vector2(0.06f, 0.76f), new Vector2(0.94f, 0.94f));
+            _title = ShellUi.Label(card.transform, "Title", "", 26, TextAnchor.MiddleLeft, Ink, new Vector2(0.06f, 0.52f), new Vector2(0.94f, 0.76f));
             ShellUi.UseWeight(_title, FontStyle.Bold);
-            _body = ShellUi.Label(card.transform, "Body", "", 18, TextAnchor.UpperLeft, Muted, new Vector2(0.06f, 0.28f), new Vector2(0.94f, 0.62f));
+            _title.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _title.verticalOverflow = VerticalWrapMode.Truncate;
+            _body = ShellUi.Label(card.transform, "Body", "", 18, TextAnchor.UpperLeft, Muted, new Vector2(0.06f, 0.08f), new Vector2(0.94f, 0.52f));
+            _body.horizontalOverflow = HorizontalWrapMode.Wrap;
             _body.verticalOverflow = VerticalWrapMode.Truncate;
 
             _advance = ShellUi.Button(
@@ -177,14 +180,12 @@ namespace DeckRogue.Audio
             _root.SetActive(true);
             _root.transform.SetAsLastSibling();
 
-            if (_eyebrow.text != Eyebrow(card))
-                _eyebrow.text = Eyebrow(card);
-            if (_title.text != card.Title)
-                _title.text = card.Title;
-            if (_body.text != card.Body)
-                _body.text = card.Body;
+            ApplyLine(_eyebrow, Eyebrow(card));
+            ApplyLine(_title, card.Title);
+            ApplyLine(_body, card.Body);
 
             bool showAdvance = _allowSkip || !card.RequiresAction;
+            LayoutCardText(showAdvance);
             if (_advance != null && _advance.gameObject.activeSelf != showAdvance)
                 _advance.gameObject.SetActive(showAdvance);
             if (showAdvance)
@@ -203,13 +204,14 @@ namespace DeckRogue.Audio
             if (hasHole)
             {
                 LayoutHole(hole);
-                Rect slot = PickSlot(hole);
+                Rect slot = ShrinkCard(PickSlot(hole, card.Spotlight == CoachSpotlight.Crossfader), showAdvance);
                 Anchor(_cardRect, slot.xMin, slot.yMin, slot.xMax, slot.yMax);
                 PlaceHere(hole, slot);
             }
             else
             {
-                Anchor(_cardRect, Slots[0].xMin, Slots[0].yMin, Slots[0].xMax, Slots[0].yMax);
+                Rect slot = ShrinkCard(Slots[0], showAdvance);
+                Anchor(_cardRect, slot.xMin, slot.yMin, slot.xMax, slot.yMax);
             }
 
             float wave = GameSettings.ReducedFlashing ? 1f : 0.45f + 0.55f * Mathf.Sin(_pulse);
@@ -231,6 +233,53 @@ namespace DeckRogue.Audio
                 here.a = 0.65f + 0.35f * wave;
                 _here.color = here;
             }
+        }
+
+        private void LayoutCardText(bool showAdvance)
+        {
+            if (_body == null)
+                return;
+            if (showAdvance)
+                Anchor(_body.rectTransform, 0.06f, 0.30f, 0.94f, 0.52f);
+            else
+                Anchor(_body.rectTransform, 0.06f, 0.08f, 0.94f, 0.52f);
+        }
+
+        private static void ApplyLine(Text label, string value)
+        {
+            if (label == null)
+                return;
+            value = value ?? "";
+            if (label.text == value)
+                return;
+            ShellUi.RequestGlyphs(label.font, value, label.fontSize, label.fontStyle);
+            label.text = value;
+        }
+
+        /// <summary>
+        /// Draw a title and one line inside the slot the spotlight already picked.
+        /// Slot choice and the fader watchdog stay on the full rectangles.
+        /// </summary>
+        private Rect ShrinkCard(Rect slot, bool withButton)
+        {
+            float compact = withButton ? 0.20f : 0.16f;
+            // Leave room for wrapped instructions when the player enlarges the UI.
+            float canvasHeight = _rootRect.rect.height;
+            if (canvasHeight > 0f)
+                compact = Mathf.Max(compact, (withButton ? 250f : 175f) / canvasHeight);
+            float height = slot.height < compact ? slot.height : compact;
+            float y = slot.yMin + (slot.height - height) * 0.5f;
+            bool xHits = slot.xMax > FaderBand.xMin && slot.xMin < FaderBand.xMax;
+            if (xHits && y < FaderBand.yMax)
+            {
+                float lifted = FaderBand.yMax;
+                if (lifted + height <= slot.yMax + 0.001f)
+                    y = lifted;
+            }
+
+            if (y < slot.yMin)
+                y = slot.yMin;
+            return new Rect(slot.x, y, slot.width, height);
         }
 
         private void PaintAdvance(bool skipStep)
@@ -301,29 +350,42 @@ namespace DeckRogue.Audio
                 return;
 
             float bob = GameSettings.ReducedFlashing ? 0f : 0.006f * Mathf.Sin(_pulse * 2.2f);
-            bool cardAbove = slot.center.y >= hole.center.y;
-            float y = cardAbove ? hole.yMax + 0.004f + bob : hole.yMin - 0.044f - bob;
+            float gap = 0.012f + bob;
+            float above = hole.yMax + gap;
+            float below = hole.yMin - gap - 0.04f;
             float x = Mathf.Clamp(hole.center.x - 0.05f, 0.02f, 0.88f);
+            bool fitsAbove = above + 0.04f <= 1f && !slot.Overlaps(new Rect(x, above, 0.10f, 0.04f));
+            bool fitsBelow = below >= 0f && !slot.Overlaps(new Rect(x, below, 0.10f, 0.04f));
+            _here.gameObject.SetActive(fitsAbove || fitsBelow);
+            if (!fitsAbove && !fitsBelow)
+                return;
+            float y = fitsAbove && (!fitsBelow || slot.center.y < hole.center.y) ? above : below;
             Anchor(_hereRect, x, y, x + 0.10f, y + 0.04f);
             _hereRect.SetAsLastSibling();
         }
 
-        private static Rect PickSlot(Rect hole)
+        private static readonly Rect FaderBand = new Rect(0.36f, 0f, 0.28f, 0.16f);
+
+        private static Rect PickSlot(Rect hole, bool keepOffFader)
         {
             Rect best = Slots[0];
             float bestOverlap = float.MaxValue;
+            bool found = false;
             Rect grown = new Rect(hole.xMin - 0.02f, hole.yMin - 0.02f, hole.width + 0.04f, hole.height + 0.04f);
             for (int i = 0; i < Slots.Length; i++)
             {
+                if (keepOffFader && Overlap(Slots[i], FaderBand) > 0f)
+                    continue;
                 float overlap = Overlap(Slots[i], grown);
                 if (overlap < bestOverlap)
                 {
                     bestOverlap = overlap;
                     best = Slots[i];
+                    found = true;
                 }
             }
 
-            return best;
+            return found ? best : Slots[0];
         }
 
         private bool TryHole(RectTransform target, out Rect hole)

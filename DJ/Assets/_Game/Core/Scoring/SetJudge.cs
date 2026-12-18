@@ -1,4 +1,5 @@
 using System;
+using DeckRogue.Core.Meta;
 using DeckRogue.Core.Music;
 
 namespace DeckRogue.Core.Scoring
@@ -29,6 +30,8 @@ namespace DeckRogue.Core.Scoring
         private bool _haveBar;
         private int _bar;
         private CrowdMotionImpulse _crowdMotion;
+        private bool _handsBound;
+        private DeckKit _hands;
 
         public SetJudge(MusicClock clock)
         {
@@ -65,6 +68,15 @@ namespace DeckRogue.Core.Scoring
         /// Bass conflict still does. The crowd still hears the event.
         /// </summary>
         public bool SoftNight { get; set; }
+
+        /// <summary>
+        /// Booth kit for knob gestures. Until this is called, every gesture still pays.
+        /// </summary>
+        public void BindHands(DeckKit kit)
+        {
+            _handsBound = true;
+            _hands = kit;
+        }
 
         public int Observe(MixSnapshot snapshot, ScoreChange[] results)
         {
@@ -131,6 +143,12 @@ namespace DeckRogue.Core.Scoring
             for (int i = 0; i < found && written < results.Length; i++)
             {
                 ScoreEvent scoreEvent = _found[i];
+                if (!HandsAllow(scoreEvent))
+                {
+                    _hype.Spend(scoreEvent.Id);
+                    continue;
+                }
+
                 bool riser = false;
                 int riserPhrase = -1;
                 if (dropHypeBonus > 0d
@@ -173,6 +191,13 @@ namespace DeckRogue.Core.Scoring
         /// </summary>
         public bool ApplyEvent(ScoreEvent scoreEvent, out ScoreChange change)
         {
+            if (!HandsAllow(scoreEvent))
+            {
+                _hype.Spend(scoreEvent.Id);
+                change = default;
+                return false;
+            }
+
             if (!_hype.TryApply(scoreEvent, out change))
                 return false;
             _crowdMotion = CrowdMotion.Max(_crowdMotion, CrowdMotion.FromKind(change.Kind));
@@ -386,6 +411,31 @@ namespace DeckRogue.Core.Scoring
             }
 
             return write;
+        }
+
+        private bool HandsAllow(ScoreEvent scoreEvent)
+        {
+            if (!_handsBound)
+                return true;
+            string knob = KnobFor(scoreEvent);
+            if (knob == null)
+                return true;
+            return BoothHands.OwnsKnob(_hands, knob);
+        }
+
+        private static string KnobFor(ScoreEvent scoreEvent)
+        {
+            if (scoreEvent.Kind == ScoreKind.FilterPhrase)
+                return BoothHands.FilterKnob;
+            if (scoreEvent.Kind == ScoreKind.StemPunch || scoreEvent.Kind == ScoreKind.LineLift)
+                return BoothHands.StemsKnob;
+            if (scoreEvent.Kind == ScoreKind.LoopSnap)
+                return BoothHands.LoopKnob;
+            if (scoreEvent.Kind == ScoreKind.CueReadyHonor || scoreEvent.Kind == ScoreKind.CleanPrepTransition)
+                return BoothHands.CueKnob;
+            if (scoreEvent.Kind == ScoreKind.CleanTransition && scoreEvent.HardCut)
+                return BoothHands.HardCutKnob;
+            return null;
         }
 
         private int Push(int count, ScoreEvent scoreEvent)

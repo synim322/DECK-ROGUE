@@ -66,6 +66,14 @@ namespace DeckRogue.Audio
             DrawCoat(pixels, width, height, hx, footY);
             DrawSleeves(pixels, width, height, hx + sleeveSwing, footY);
             DrawHook(pixels, width, height, hx, footY);
+            Color32 seam = new Color32(101, 155, 151, 255);
+            for (int i = 0; i < 5; i++)
+            {
+                Fill(pixels, width, height, hx - 5 + i, footY + 30 - i, 2, 1, seam);
+                Fill(pixels, width, height, hx + 4 - i, footY + 30 - i, 2, 1, seam);
+            }
+            Fill(pixels, width, height, hx - 4, footY + 15, 9, 2, seam);
+            Fill(pixels, width, height, hx - 1, footY + 15, 3, 2, Metal);
         }
 
         private static void DrawCoat(Color32[] pixels, int width, int height, int hx, int foot)

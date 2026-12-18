@@ -11,11 +11,12 @@ namespace DeckRogue.Client
     /// </summary>
     public sealed class HubCoachOverlay
     {
-        private static readonly Color Dim = new Color(0.02f, 0.03f, 0.05f, 0.72f);
-        private static readonly Color Card = new Color(0.07f, 0.09f, 0.13f, 0.96f);
-        private static readonly Color Accent = Hex(0x7CF0FF);
-        private static readonly Color Ink = Hex(0xF7F4EA);
-        private static readonly Color Cta = Hex(0x1A5C5A);
+        // Same dark well and cyan primary as the shop cards. The dim stays a flat veil.
+        private static readonly Color Dim = new Color(0.16f, 0.09f, 0.22f, 0.58f);
+        private static readonly Color Card = DayLightPalette.Plate;
+        private static readonly Color Accent = DayLightPalette.BoothGlow;
+        private static readonly Color Ink = DayLightPalette.Paper;
+        private static readonly Color Cta = DayLightPalette.BoothGlow;
 
         private static readonly Rect[] Slots =
         {
@@ -124,7 +125,7 @@ namespace DeckRogue.Client
                 new Vector2(0.58f, 0.08f),
                 new Vector2(0.95f, 0.32f),
                 Cta,
-                Ink,
+                DayLightPalette.Ink,
                 () =>
                 {
                     if (onNext != null)
@@ -397,14 +398,6 @@ namespace DeckRogue.Client
             Sprite sprite = Sprite.Create(texture, new Rect(0f, 0f, 1f, 1f), new Vector2(0.5f, 0.5f), 1f);
             sprite.hideFlags = HideFlags.HideAndDontSave;
             return sprite;
-        }
-
-        private static Color Hex(int rgb)
-        {
-            float r = ((rgb >> 16) & 0xFF) / 255f;
-            float g = ((rgb >> 8) & 0xFF) / 255f;
-            float b = (rgb & 0xFF) / 255f;
-            return new Color(r, g, b, 1f);
         }
     }
 }

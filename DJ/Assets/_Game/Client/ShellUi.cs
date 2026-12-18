@@ -9,57 +9,36 @@ namespace DeckRogue.Client
     public static class ShellUi
     {
         private static Font _font;
-        private static bool _warnedMissingFace;
+        private static Font _smallFont;
+        private const int SmallTextMaxSize = 24;
+        public const string BakedFaceResource = "Fader";
 
-        /// <summary>Resources path of the pre-baked Latin+Cyrillic face. See UiFaceFontImport.</summary>
-        public const string BakedFaceResource = "UiFace";
-
-        /// <summary>
-        /// WebGL has no OS fonts, and the built-in dynamic face only ships Latin.
-        /// Requesting a Russian letter rebuilds that atlas empty, so every label, English included, draws nothing.
-        /// WebGL uses a pre-baked face. Other players keep a dynamic OS face when it has Cyrillic.
-        /// </summary>
+        /// <summary>Bundled display face for large titles and controls.</summary>
         public static Font ResolveFont()
         {
-            if (_font != null)
-                return _font;
-
-            // UNITY_WEBGL is also set in the editor while the WebGL target is active, so Play mode
-            // hits the same face the browser build uses.
-            bool webGl = Application.platform == RuntimePlatform.WebGLPlayer;
-#if UNITY_WEBGL
-            webGl = true;
-#endif
-            if (webGl)
-            {
-                Font baked = LoadBakedFace();
-                if (baked != null)
-                {
-                    _font = baked;
-                    return _font;
-                }
-
-                if (!_warnedMissingFace)
-                {
-                    _warnedMissingFace = true;
-                    Debug.LogWarning("DeckRogue UI font did not load. WebGL will drop every label when the language changes.");
-                }
-
-                return BuiltinFace();
-            }
-
-            string[] faces = { "Segoe UI", "Arial", "Tahoma", "Verdana", "Calibri" };
-            for (int i = 0; i < faces.Length; i++)
-            {
-                Font candidate = Font.CreateDynamicFontFromOSFont(faces[i], 32);
-                if (!CoversUi(candidate))
-                    continue;
-                _font = candidate;
-                return _font;
-            }
-
-            _font = LoadBakedFace() ?? BuiltinFace();
+            if (_font == null)
+                _font = LoadBakedFace(BakedFaceResource) ?? BuiltinFace();
             return _font;
+        }
+
+        public static Font ResolveFont(int fontSize)
+        {
+            if (fontSize > SmallTextMaxSize)
+                return ResolveFont();
+
+            if (_smallFont == null)
+                _smallFont = LoadBakedFace("UiFace") ?? ResolveFont();
+            return _smallFont;
+        }
+
+        public static void SetFontSize(Text label, int size)
+        {
+            if (label == null)
+                return;
+
+            label.font = ResolveFont(size);
+            label.fontSize = size;
+            UseWeight(label, label.fontStyle);
         }
 
         /// <summary>
@@ -124,9 +103,9 @@ namespace DeckRogue.Client
             return width;
         }
 
-        private static Font LoadBakedFace()
+        private static Font LoadBakedFace(string resource)
         {
-            Font baked = Resources.Load<Font>(BakedFaceResource);
+            Font baked = Resources.Load<Font>(resource);
             if (baked == null || baked.dynamic)
                 return null;
             if (!baked.HasCharacter('A') || !baked.HasCharacter('Я'))
@@ -140,21 +119,6 @@ namespace DeckRogue.Client
             if (builtin == null)
                 builtin = Resources.GetBuiltinResource<Font>("Arial.ttf");
             return builtin;
-        }
-
-        private static bool CoversUi(Font font)
-        {
-            if (font == null)
-                return false;
-            const int size = 32;
-            font.RequestCharactersInTexture("AЯ", size, FontStyle.Normal);
-            return Packed(font, 'A', size) && Packed(font, 'Я', size);
-        }
-
-        private static bool Packed(Font font, char glyph, int size)
-        {
-            CharacterInfo info;
-            return GlyphInfo(font, glyph, size, FontStyle.Normal, out info) && info.advance > 0f;
         }
 
         private static bool GlyphInfo(Font font, char glyph, int size, FontStyle style, out CharacterInfo info)
@@ -172,15 +136,14 @@ namespace DeckRogue.Client
         /// </summary>
         public static void RepaintTexts()
         {
-            Font font = ResolveFont();
-            if (font == null)
-                return;
-
             Text[] texts = Object.FindObjectsByType<Text>(FindObjectsInactive.Include);
             for (int i = 0; i < texts.Length; i++)
             {
                 Text text = texts[i];
                 if (text == null)
+                    continue;
+                Font font = ResolveFont(text.fontSize);
+                if (font == null)
                     continue;
                 if (text.font != font)
                     text.font = font;
@@ -199,16 +162,10 @@ namespace DeckRogue.Client
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = sortingOrder;
 
-            var scaler = canvasObject.AddComponent<CanvasScaler>();
+            var scaler = canvasObject.AddComponent<WindowCanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             scaler.matchWidthOrHeight = 0.5f;
-            float scale = GameSettings.UiScale;
-            if (scale < 0.75f)
-                scale = 0.75f;
-            if (scale > 1.5f)
-                scale = 1.5f;
-            scaler.scaleFactor = scale;
             canvasObject.AddComponent<GraphicRaycaster>();
             return canvas;
         }
@@ -232,6 +189,36 @@ namespace DeckRogue.Client
             }
 
             module.pointerBehavior = UIPointerBehavior.SingleMouseOrPenButMultiTouchAndTrack;
+        }
+
+        public static RawImage Scenery(Transform parent, string resource, Color tint)
+        {
+            var go = new GameObject(resource, typeof(RectTransform), typeof(RawImage));
+            go.transform.SetParent(parent, false);
+            var view = go.GetComponent<RawImage>();
+            view.texture = Resources.Load<Texture2D>(resource);
+            view.color = tint;
+            view.raycastTarget = false;
+            RectTransform rect = view.rectTransform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+            return view;
+        }
+
+        private static Sprite _switchFace;
+
+        public static void StyleSwitch(Image image)
+        {
+            if (_switchFace == null)
+            {
+                var cap = Resources.Load<Texture2D>("SwitchFace");
+                _switchFace = Sprite.Create(cap, new Rect(0, 0, cap.width, cap.height),
+                    Vector2.one * 0.5f, 100f, 0, SpriteMeshType.FullRect, Vector4.one * 6f);
+            }
+
+            image.sprite = _switchFace;
+            image.type = Image.Type.Sliced;
         }
 
         public static Image FullBleed(Transform parent, string name, Color color)
@@ -370,17 +357,15 @@ namespace DeckRogue.Client
             rect.offsetMin = Vector2.zero;
             rect.offsetMax = Vector2.zero;
             var label = go.AddComponent<Text>();
-            Font font = ResolveFont();
-            label.font = font;
-            label.fontSize = fontSize;
+            SetFontSize(label, fontSize);
             label.alignment = align;
             label.color = color;
             label.horizontalOverflow = HorizontalWrapMode.Wrap;
-            label.verticalOverflow = VerticalWrapMode.Overflow;
+            label.verticalOverflow = VerticalWrapMode.Truncate;
             label.supportRichText = false;
             label.raycastTarget = false;
             string shown = text ?? "";
-            RequestGlyphs(font, shown, fontSize, label.fontStyle);
+            RequestGlyphs(label.font, shown, fontSize, label.fontStyle);
             label.text = shown;
             return label;
         }
@@ -424,6 +409,7 @@ namespace DeckRogue.Client
 
             var image = go.AddComponent<Image>();
             image.color = Color.white;
+            StyleSwitch(image);
             var button = go.AddComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.ColorTint;
@@ -438,7 +424,7 @@ namespace DeckRogue.Client
             button.colors = colors;
             button.onClick.AddListener(onClick);
 
-            Label(
+            Text label = Label(
                 go.transform,
                 "Label",
                 caption,
@@ -447,6 +433,8 @@ namespace DeckRogue.Client
                 ink,
                 Vector2.zero,
                 Vector2.one);
+            label.rectTransform.offsetMin = new Vector2(4f, 0f);
+            label.rectTransform.offsetMax = new Vector2(-4f, 0f);
 
             return button;
         }

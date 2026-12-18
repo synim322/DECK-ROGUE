@@ -12,6 +12,25 @@ namespace DeckRogue.Core.Tests
     public sealed class MetaProfileTests
     {
         [Test]
+        public void LegacyFinalConsole_IncludesAllControlsWithoutChargingAgain()
+        {
+            SaveGameDocument doc = SaveGameDocument.CreateDefault();
+            doc.OwnedDeckIds.Add(DeckCatalog.HardCutId);
+            doc.EquippedDeckId = DeckCatalog.HardCutId;
+            doc.MetaCoins = 500;
+            var profile = new MetaProfile(doc);
+            var visit = RunDeckLock.ForVisit(doc, null);
+            Assert.IsTrue(profile.Owns(DeckCatalog.FilterId));
+            Assert.IsFalse(profile.TryPurchase(DeckCatalog.FilterId));
+            Assert.AreEqual(500, doc.MetaCoins);
+            Assert.IsTrue(visit.Kit.Filter);
+            Assert.IsTrue(visit.Kit.Stems);
+            Assert.IsTrue(visit.Kit.Loop);
+            Assert.IsTrue(visit.Kit.Cue);
+            Assert.IsTrue(visit.Kit.HardCut);
+        }
+
+        [Test]
         public void Payout_PassedHype70_Pays29()
         {
             Assert.AreEqual(29, GigPayout.Coins(SetOutcome.Win, 70));
@@ -753,10 +772,15 @@ namespace DeckRogue.Core.Tests
             Assert.IsFalse(DeckCatalog.IsDeck(DeckCatalog.SpareLeashId));
 
             SaveGameDocument doc = SaveGameDocument.CreateDefault();
-            doc.MetaCoins = DeckCatalog.LoopPrice + DeckCatalog.CuePrice + DeckCatalog.HardCutPrice;
+            doc.MetaCoins = DeckCatalog.FilterPrice + DeckCatalog.StemsPrice + DeckCatalog.LoopPrice + DeckCatalog.CuePrice + DeckCatalog.HardCutPrice;
             var profile = new MetaProfile(doc);
             Assert.IsTrue(profile.TryPurchase(DeckCatalog.LoopId));
             Assert.IsTrue(profile.TryPurchase(DeckCatalog.CueId));
+            int before = doc.MetaCoins;
+            Assert.IsFalse(profile.TryPurchase(DeckCatalog.HardCutId));
+            Assert.AreEqual(before, doc.MetaCoins);
+            Assert.IsTrue(profile.TryPurchase(DeckCatalog.FilterId));
+            Assert.IsTrue(profile.TryPurchase(DeckCatalog.StemsId));
             Assert.IsTrue(profile.TryPurchase(DeckCatalog.HardCutId));
             Assert.AreEqual(0, doc.MetaCoins);
             Assert.AreEqual(1, CountId(doc.OwnedDeckIds, DeckCatalog.LoopId));
@@ -767,16 +791,16 @@ namespace DeckRogue.Core.Tests
             Assert.IsTrue(profile.EquippedKit.Loop);
             Assert.IsTrue(profile.EquippedKit.Cue);
             Assert.IsTrue(profile.EquippedKit.HardCut);
-            Assert.IsFalse(profile.EquippedKit.Filter);
-            Assert.IsFalse(profile.EquippedKit.Stems);
+            Assert.IsTrue(profile.EquippedKit.Filter);
+            Assert.IsTrue(profile.EquippedKit.Stems);
 
             Assert.IsTrue(profile.TryEquip(DeckCatalog.HardCutId));
             Assert.AreEqual(DeckCatalog.HardCutId, doc.EquippedDeckId);
             Assert.IsTrue(profile.EquippedKit.HardCut);
             Assert.IsTrue(profile.EquippedKit.Loop);
             Assert.IsTrue(profile.EquippedKit.Cue);
-            Assert.IsFalse(profile.EquippedKit.Filter);
-            Assert.IsFalse(profile.EquippedKit.Stems);
+            Assert.IsTrue(profile.EquippedKit.Filter);
+            Assert.IsTrue(profile.EquippedKit.Stems);
         }
 
         [Test]

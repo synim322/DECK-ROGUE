@@ -73,6 +73,17 @@ namespace DeckRogue.Core.Scoring
         }
 
         /// <summary>
+        /// Marks the id seen so a refused gesture cannot pay later.
+        /// Does not move Hype, Combo, Reputation, or cheer.
+        /// </summary>
+        public void Spend(string eventId)
+        {
+            if (eventId == null || eventId.Length == 0)
+                return;
+            _seen.Add(eventId);
+        }
+
+        /// <summary>
         /// Advances hall cheer decay when the music bar index moves forward.
         /// </summary>
         public void AdvanceCrowdBar()

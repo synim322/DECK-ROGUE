@@ -5,8 +5,8 @@ using UnityEngine;
 namespace DeckRogue.EditorTools
 {
     /// <summary>
-    /// WebGL cannot rasterize a dynamic font. Bake Latin + Cyrillic into UiFace
-    /// so a language switch does not wipe the shared atlas.
+    /// Fader pixel face baked with Latin and Cyrillic glyphs.
+    /// This is the face ShellUi.ResolveFont draws. The pixel atlas is not on the live path.
     /// </summary>
     public sealed class UiFaceFontPostprocessor : AssetPostprocessor
     {
@@ -26,10 +26,10 @@ namespace DeckRogue.EditorTools
     [InitializeOnLoad]
     public static class UiFaceFontImport
     {
-        public const string AssetPath = "Assets/_Game/Client/Fonts/Resources/UiFace.ttf";
+        public const string AssetPath = "Assets/_Game/Client/Fonts/Resources/Fader.ttf";
 
         /// <summary>Largest menu title is 86. Bake near that so headlines stay sharp and small type scales down.</summary>
-        public const int FaceSize = 64;
+        public const int FaceSize = 80;
 
         static UiFaceFontImport()
         {
@@ -118,8 +118,9 @@ namespace DeckRogue.EditorTools
                 0x0394, // Δ
                 0x03C0, // π
                 0x2013, 0x2014, // – —
+                0x00A0, 0x2011, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2116,
                 0x2026, // …
-                0x2192, 0x2194, // → ↔
+                0x2190, 0x2191, 0x2192, 0x2193, 0x2194, // → ↔
                 0x2212, // −
                 0x2248, // ≈
                 0x2264, 0x2265 // ≤ ≥

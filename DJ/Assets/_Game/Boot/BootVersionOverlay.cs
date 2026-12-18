@@ -2,6 +2,7 @@ using DeckRogue.Client;
 using DeckRogue.Core;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 namespace DeckRogue.Boot
 {
@@ -13,6 +14,18 @@ namespace DeckRogue.Boot
     {
         private const string CanvasName = "BootVersionCanvas";
         private const float AutoAdvanceSeconds = 1.6f;
+
+        private static readonly Color Void = Hex("12101C");
+        private static readonly Color Ink = Hex("F4F1EA");
+        private static readonly Color Muted = Hex("8E97A6");
+        private static readonly Color Primary = Hex("3EC4FF");
+        private static readonly Color PrimaryHover = Hex("74D6FF");
+        private static readonly Color PrimaryPress = Hex("1788B8");
+        private static readonly Color PrimaryInk = Hex("12101C");
+        private static readonly Color Chip = Hex("221E36");
+        private static readonly Color ChipHover = Hex("2E2948");
+        private static readonly Color ChipPress = Hex("100E18");
+        private static readonly Color ChipEdge = Hex("C8C5D4");
 
         private enum Phase
         {
@@ -51,6 +64,13 @@ namespace DeckRogue.Boot
             GameSaveService.Ensure();
             ShellUi.EnsureEventSystem();
 
+            Camera camera = Camera.main;
+            if (camera != null)
+            {
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = Void;
+            }
+
             _phase = Phase.Boot;
             _advanced = false;
             _bootShownAt = Time.realtimeSinceStartup;
@@ -58,11 +78,8 @@ namespace DeckRogue.Boot
             Canvas canvas = ShellUi.CreateCanvas(CanvasName, 100);
             Transform root = canvas.transform;
 
-            ShellUi.FullBleed(root, "Backdrop", new Color(0.04f, 0.05f, 0.08f, 1f));
-
-            Color ink = new Color(0.86f, 0.95f, 1f, 1f);
-            Color face = new Color(0.16f, 0.2f, 0.3f, 1f);
-            Color accent = new Color(0.22f, 0.55f, 0.5f, 1f);
+            ShellUi.FullBleed(root, "Backdrop", Void);
+            ShellUi.Scenery(root, "NightStudio", new Color(0.35f, 0.37f, 0.5f));
 
             _bootPanel = new GameObject("BootPanel");
             _bootPanel.transform.SetParent(root, false);
@@ -72,21 +89,11 @@ namespace DeckRogue.Boot
             bootRect.offsetMin = Vector2.zero;
             bootRect.offsetMax = Vector2.zero;
 
-            ShellUi.Label(
-                _bootPanel.transform,
-                "VersionLabel",
-                string.Join(
-                    "\n",
-                    "DECK//ROGUE",
-                    Locale.Pick("version ", "версия ") + Application.version,
-                    "Unity " + Application.unityVersion,
-                    scene.name,
-                    Application.platform.ToString()),
-                48,
-                TextAnchor.MiddleCenter,
-                ink,
-                new Vector2(0.1f, 0.28f),
-                new Vector2(0.9f, 0.78f));
+            ShellUi.Label(_bootPanel.transform, "Title", "DECK//ROGUE", 74,
+                TextAnchor.MiddleCenter, Ink, new Vector2(0.08f, 0.48f), new Vector2(0.92f, 0.65f));
+            ShellUi.Label(_bootPanel.transform, "VersionLabel",
+                Locale.Pick("Version ", "Версия ") + Application.version, 22,
+                TextAnchor.MiddleCenter, Ink, new Vector2(0.1f, 0.40f), new Vector2(0.9f, 0.48f));
 
             ShellUi.Button(
                 _bootPanel.transform,
@@ -95,8 +102,10 @@ namespace DeckRogue.Boot
                 32,
                 new Vector2(0.32f, 0.12f),
                 new Vector2(0.68f, 0.22f),
-                accent,
-                ink,
+                Primary,
+                PrimaryHover,
+                PrimaryPress,
+                PrimaryInk,
                 AdvanceToUnlock);
 
             _unlockPanel = new GameObject("AudioUnlockPanel");
@@ -116,7 +125,7 @@ namespace DeckRogue.Boot
                     "Включить звук\n(на вебе нужно нажатие)"),
                 42,
                 TextAnchor.MiddleCenter,
-                ink,
+                Ink,
                 new Vector2(0.1f, 0.35f),
                 new Vector2(0.9f, 0.7f));
 
@@ -127,11 +136,14 @@ namespace DeckRogue.Boot
                 34,
                 new Vector2(0.28f, 0.14f),
                 new Vector2(0.72f, 0.26f),
-                accent,
-                ink,
+                Primary,
+                PrimaryHover,
+                PrimaryPress,
+                PrimaryInk,
                 UnlockAndEnterMenu);
 
             // Also offer a plain Continue label path for desktop.
+            DrawChipEdge(_unlockPanel.transform, "ContinueDesktopEdge", new Vector2(0.35f, 0.05f), new Vector2(0.65f, 0.12f));
             ShellUi.Button(
                 _unlockPanel.transform,
                 "ContinueDesktop",
@@ -139,13 +151,31 @@ namespace DeckRogue.Boot
                 26,
                 new Vector2(0.35f, 0.05f),
                 new Vector2(0.65f, 0.12f),
-                face,
-                ink,
+                Chip,
+                ChipHover,
+                ChipPress,
+                Ink,
                 UnlockAndEnterMenu);
 
             _ticker = new GameObject("BootFlowTicker");
             _ticker.transform.SetParent(root, false);
             _ticker.AddComponent<BootFlowTicker>();
+            GamelyPlatform.Ready();
+        }
+
+        private static void DrawChipEdge(Transform parent, string name, Vector2 min, Vector2 max)
+        {
+            Image edge = ShellUi.Panel(parent, name, ChipEdge, min, max);
+            RectTransform rect = edge.rectTransform;
+            rect.offsetMin = new Vector2(-2f, -2f);
+            rect.offsetMax = new Vector2(2f, 2f);
+        }
+
+        private static Color Hex(string hex)
+        {
+            if (ColorUtility.TryParseHtmlString("#" + hex, out Color c))
+                return c;
+            return Color.magenta;
         }
 
         private static void AdvanceToUnlock()

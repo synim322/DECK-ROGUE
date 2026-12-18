@@ -76,7 +76,13 @@ namespace DeckRogue.Audio
             Fill(pixels, width, height, ox + 3, foot, 2, 9, Wood);
             Fill(pixels, width, height, ox - 8, foot + 9, 16, 3, Wood);
             Fill(pixels, width, height, ox - 6, foot + 10, 12, 1, Cushion);
-            Fill(pixels, width, height, ox - 6, foot + 16, 12, 2, Wood);
+            Fill(pixels, width, height, ox - 6, foot + 14, 12, 9, Cushion);
+            Fill(pixels, width, height, ox - 4, foot + 22, 8, 3, Wood);
+            Fill(pixels, width, height, ox - 2, foot + 24, 4, 2, Cushion);
+            for (int x = -4; x <= 4; x += 4)
+                Fill(pixels, width, height, ox + x, foot + 18, 1, 2, Wood);
+            Fill(pixels, width, height, ox - 10, foot + 11, 4, 2, Wood);
+            Fill(pixels, width, height, ox + 6, foot + 11, 4, 2, Wood);
             Fill(pixels, width, height, ox - 6, foot + 22, 12, 2, WoodDark);
         }
 

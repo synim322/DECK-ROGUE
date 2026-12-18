@@ -126,7 +126,9 @@ namespace DeckRogue.Core.Run
                 snapshot.QuantizedStartA,
                 snapshot.QuantizedStartB,
                 snapshot.ChannelA,
-                snapshot.ChannelB);
+                snapshot.ChannelB,
+                snapshot.LoopWrappedA,
+                snapshot.LoopWrappedB);
         }
 
         private static int Dominant(MixSnapshot snapshot)

@@ -115,7 +115,9 @@ namespace DeckRogue.Core.Scoring
             bool quantizedStartA,
             bool quantizedStartB,
             double channelA,
-            double channelB)
+            double channelB,
+            bool loopWrappedA = false,
+            bool loopWrappedB = false)
         {
             AudioTime = audioTime;
             Paused = paused;
@@ -140,6 +142,8 @@ namespace DeckRogue.Core.Scoring
             QuantizedStartB = quantizedStartB;
             ChannelA = channelA;
             ChannelB = channelB;
+            LoopWrappedA = loopWrappedA;
+            LoopWrappedB = loopWrappedB;
         }
 
         /// <summary>Default phrase loop length in bars (LoopLengthMode.Phrase8).</summary>
@@ -172,6 +176,9 @@ namespace DeckRogue.Core.Scoring
         public bool QuantizedStartA { get; }
 
         public bool QuantizedStartB { get; }
+
+        public bool LoopWrappedA { get; }
+        public bool LoopWrappedB { get; }
 
         /// <summary>Line fader for deck A. Detector reads the raw value; 1 is a resting line.</summary>
         public double ChannelA { get; }

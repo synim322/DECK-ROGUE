@@ -1,7 +1,10 @@
 {
     "name": "DeckRogue.Editor",
     "rootNamespace": "DeckRogue.EditorTools",
-    "references": [],
+    "references": [
+        "DeckRogue.Audio",
+        "DeckRogue.Client"
+    ],
     "includePlatforms": [
         "Editor"
     ],

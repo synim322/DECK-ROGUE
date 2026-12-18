@@ -23,6 +23,8 @@ namespace DeckRogue.Audio
         public bool DimBassRim;
     }
 
+    public enum BoothReaction { None, Filter, Stems, Loop, Cue, Cut }
+
     public struct BoothSnapshot
     {
         public int BeatInBar;
@@ -61,6 +63,9 @@ namespace DeckRogue.Audio
         /// Hall cheer visual 0..3. Negative = derive from CrowdBand + Cue in BoothHud.
         /// </summary>
         public int CheerIntensity;
+        public BoothReaction Reaction;
+        public int FeedbackSerial;
+        public float Crossfader;
 
         /// <summary>
         /// Action impulse that moves the hall 0..3. Negative = derive from Cue / CheerIntensity.
@@ -91,6 +96,7 @@ namespace DeckRogue.Audio
 
         /// <summary>Active loop slice in bars (1, 2, 4, or 8). Deck A is the snapshot source.</summary>
         public int LoopLengthBars;
+        public int LoopLengthBarsB;
 
         public DeckReadout A;
         public DeckReadout B;
@@ -254,19 +260,22 @@ namespace DeckRogue.Audio
     /// </summary>
     public sealed class BoothHud
     {
-        // Doc/19 JRPG booth chrome
-        private static readonly Color Night = Hex(0x1A1830);
-        private static readonly Color Panel = Hex(0x2A2740);
-        private static readonly Color DeckA = Hex(0x6EB6FF);
-        private static readonly Color DeckB = Hex(0xFFB07A);
-        private static readonly Color Mint = Hex(0x5ED3B1);
-        private static readonly Color Warning = Hex(0xF2CF6E);
+        // Booth chrome matched to the performance frames: night void, yellow hype, cyan/orange decks.
+        private static readonly Color Night = Hex(0x141028);
+        private static readonly Color Panel = Hex(0x2A2744);
+        private static readonly Color DeckA = Hex(0x5EB2FF);
+        private static readonly Color DeckB = Hex(0xF8A56C);
+        private static readonly Color Mint = Hex(0x4EDB96);
+        private static readonly Color Warning = Hex(0xFDD86E);
+        private static readonly Color HypeYellow = Hex(0xF4CC38);
         private static readonly Color Ink = Hex(0xF7F4EA);
         private static readonly Color Muted = new Color(0.62f, 0.64f, 0.72f, 1f);
         private static readonly Color Face = Hex(0x0E0C18);
         private static readonly Color Inset = new Color(0.07f, 0.07f, 0.11f, 1f);
-        private static readonly Color LampOff = new Color(0.16f, 0.18f, 0.26f, 1f);
-        private static readonly Color LampDown = new Color(0.22f, 0.42f, 0.38f, 1f);
+        private static readonly Color ChipIdle = Hex(0x24222D);
+        private static readonly Color LampOff = Hex(0x2C3048);
+        private static readonly Color PauseGreen = Hex(0x1A786C);
+        private const int HypeBlockCount = 10;
         private const int CrateColumns = 8;
         private const int CrateCap = RunCrate.Cap;
 
@@ -277,7 +286,11 @@ namespace DeckRogue.Audio
         private readonly Text _clock;
         private readonly Text _position;
         private readonly Text _score;
+        private readonly Image[] _hypeBlocks = new Image[HypeBlockCount];
         private readonly Text _message;
+        private readonly Image _messagePlate;
+        private readonly Sprite _cleanPlate;
+        private readonly Sprite _dropPlate;
         private readonly GameObject _runButton;
         private readonly Text _runButtonLabel;
         private readonly GameObject _secondaryRunButton;
@@ -307,6 +320,9 @@ namespace DeckRogue.Audio
         private readonly Image[] _beats = new Image[4];
         private readonly Image[] _phrase = new Image[8];
         private readonly RectTransform _beatColumn;
+        private BoothSnapshot _previousVisual;
+        private bool _hasPreviousVisual;
+        private float _deckPulseA, _deckPulseB;
         private readonly RectTransform _discA;
         private readonly RectTransform _discB;
         private readonly Image _discAMark;
@@ -340,6 +356,7 @@ namespace DeckRogue.Audio
         private readonly RectTransform _crateRowRect;
         private readonly RectTransform _startARect;
         private readonly RectTransform _startBRect;
+        private readonly RectTransform _bassARect;
         private readonly RectTransform _bassBRect;
         private readonly RectTransform _filterARect;
         private readonly RectTransform _percARect;
@@ -349,6 +366,7 @@ namespace DeckRogue.Audio
         private readonly GameObject _cutButton;
         private readonly RectTransform _cutButtonRect;
         private readonly RectTransform _feedbackRail;
+        private readonly Text _quietLine;
         private readonly CanvasScaler _scaler;
         private readonly GameObject _act1Strip;
         private bool _compactBooth;
@@ -465,7 +483,7 @@ namespace DeckRogue.Audio
             _canvas = canvasObject.AddComponent<Canvas>();
             _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             _canvas.sortingOrder = 20;
-            _scaler = canvasObject.AddComponent<CanvasScaler>();
+            _scaler = canvasObject.AddComponent<WindowCanvasScaler>();
             _scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             _scaler.referenceResolution = new Vector2(1920f, 1080f);
             _scaler.matchWidthOrHeight = 0.5f;
@@ -498,16 +516,12 @@ namespace DeckRogue.Audio
             chrome.type = Image.Type.Sliced;
             _chromeBar = chrome.rectTransform;
             _venue = Label(chrome.transform, "Venue", font, Locale.Pick("Neon Basement", "Неоновый подвал"), 22, Ink, TextAnchor.MiddleLeft, new Vector2(0.00f, 0f), new Vector2(0.16f, 1f));
-            _setLabel = Label(chrome.transform, "Set", font, Locale.Pick("set 1/2", "сет 1/2"), 20, Ink, TextAnchor.MiddleLeft, new Vector2(0.16f, 0f), new Vector2(0.28f, 1f));
+            _setLabel = Label(chrome.transform, "Set", font, Locale.Pick("set 1/2", "сет 1/2"), 20, Muted, TextAnchor.MiddleLeft, new Vector2(0.16f, 0f), new Vector2(0.28f, 1f));
             _goal = Label(ui, "Goal", font, Locale.Pick("Push Hype to the target", "Добери хайп до цели"), 22, Ink, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
-            RectMask2D goalMask = _goal.GetComponent<RectMask2D>();
-            if (goalMask != null)
-                UnityEngine.Object.DestroyImmediate(goalMask);
-            _goal.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _goal.verticalOverflow = VerticalWrapMode.Overflow;
-            _goal.alignment = TextAnchor.MiddleCenter;
             _clock = Label(chrome.transform, "Clock", font, "—", 26, Ink, TextAnchor.MiddleRight, new Vector2(0.56f, 0f), new Vector2(0.76f, 1f));
-            _score = Label(chrome.transform, "Hype", font, "", 30, Ink, TextAnchor.MiddleRight, new Vector2(0.76f, 0f), new Vector2(1f, 1f));
+            _score = Label(chrome.transform, "Hype", font, "", 26, HypeYellow, TextAnchor.MiddleRight, new Vector2(0.76f, 0.40f), new Vector2(1f, 1f));
+            for (int i = 0; i < HypeBlockCount; i++)
+                _hypeBlocks[i] = ImageOf(chrome.transform, "HypeBlock" + i, solid, LampOff, false);
             StampOutline(_setLabel);
             StampOutline(_goal);
             StampOutline(_clock);
@@ -526,11 +540,12 @@ namespace DeckRogue.Audio
             _crateRow = BuildCrateRow(ui, font, solid, panel, out _crateHeader);
             _crateRowRect = _crateRow.GetComponent<RectTransform>();
 
-            Image console = ImageOf(ui, "Console", panel, Color.white, false);
+            Image console = ImageOf(ui, "Console", PanelSprite(Night, Night), Color.white, false);
             console.type = Image.Type.Sliced;
             _console = console.rectTransform;
             _consoleImage = console;
-            _consoleHit = ImageOf(ui, "ConsoleHit", solid, new Color(0.14f, 0.16f, 0.24f, 1f), true);
+            // Hit stays invisible so the beat column is not covered by a mixer plate.
+            _consoleHit = ImageOf(ui, "ConsoleHit", solid, new Color(0f, 0f, 0f, 0f), true);
             _consoleHitRect = _consoleHit.rectTransform;
             var consoleButton = _consoleHit.gameObject.AddComponent<Button>();
             consoleButton.targetGraphic = _consoleHit;
@@ -540,23 +555,23 @@ namespace DeckRogue.Audio
                 if (_consoleSelect != null)
                     _consoleSelect();
             });
-            _consoleCaption = Label(_consoleHit.transform, "Caption", font, Locale.Pick("CONSOLE", "ПУЛЬТ"), 16, Ink, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
+            _consoleCaption = Label(_consoleHit.transform, "Caption", font, Locale.Pick("CONSOLE", "ПУЛЬТ"), 16, new Color(Ink.r, Ink.g, Ink.b, 0f), TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
 
             _beatColumn = new GameObject("BeatColumn").AddComponent<RectTransform>();
             _beatColumn.SetParent(ui, false);
             _position = BuildBeatGrid(_beatColumn, font, solid);
             // Feedback rail: two lines in the center column, above the crossfader.
             _message = Label(ui, "FeedbackRail", font, "", 16, Ink, TextAnchor.MiddleCenter, new Vector2(0.36f, 0.152f), new Vector2(0.64f, 0.222f));
-            _message.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _message.verticalOverflow = VerticalWrapMode.Overflow;
-            _message.alignment = TextAnchor.MiddleCenter;
-            _message.resizeTextForBestFit = false;
-            RectMask2D messageMask = _message.GetComponent<RectMask2D>();
-            if (messageMask != null)
-                UnityEngine.Object.DestroyImmediate(messageMask);
             _feedbackRail = _message.rectTransform;
+            _cleanPlate = PanelSprite(new Color(0.04f, 0.10f, 0.08f, 1f), Mint);
+            _dropPlate = PanelSprite(DeckB, Hex(0xC46A32));
+            _messagePlate = ImageOf(ui, "FeedbackPlate", _cleanPlate, Color.white, false);
+            _messagePlate.type = Image.Type.Sliced;
+            _messagePlate.gameObject.SetActive(false);
             _queuedLoad = Label(ui, "QueuedLoad", font, "", 14, Warning, TextAnchor.MiddleCenter, new Vector2(0.40f, 0.110f), new Vector2(0.60f, 0.135f));
             _queuedLoad.gameObject.SetActive(false);
+            _quietLine = Label(chrome.transform, "StarterQuiet", font, "", 18, Muted, TextAnchor.MiddleCenter, new Vector2(0.28f, 0f), new Vector2(0.56f, 1f));
+            _quietLine.gameObject.SetActive(false);
 
             BuildDeck(ui, font, solid, disc, DeckA, "A", false, new Vector2(0.03f, 0.026f), new Vector2(0.365f, 0.304f), startA, stopA, toggleBassA, cycleA, out _trackA, out _detailA, out _stateA, out _loopA, out _bassA, out _bassAImage, out _discA, out _discAMark, out _switchA, out _rimA, out _cueReadyBadgeA);
             BuildDeck(ui, font, solid, disc, DeckB, "B", true, new Vector2(0.635f, 0.026f), new Vector2(0.97f, 0.304f), startB, stopB, toggleBassB, cycleB, out _trackB, out _detailB, out _stateB, out _loopB, out _bassB, out _bassBImage, out _discB, out _discBMark, out _switchB, out _rimB, out _cueReadyBadgeB);
@@ -567,13 +582,13 @@ namespace DeckRogue.Audio
             if (_deckACard != null)
             {
                 _deckARest = _deckACard.sprite;
-                _deckAArmed = PanelSprite(Face, Color.Lerp(DeckA, Color.white, 0.72f));
+                _deckAArmed = PanelSprite(Face, Color.Lerp(DeckA, Color.white, 0.42f));
             }
 
             if (_deckBCard != null)
             {
                 _deckBRest = _deckBCard.sprite;
-                _deckBArmed = PanelSprite(Face, Color.Lerp(DeckB, Color.white, 0.72f));
+                _deckBArmed = PanelSprite(Face, Color.Lerp(DeckB, Color.white, 0.42f));
             }
             Transform padA = ui.Find("DeckA/Pad");
             Transform padB = ui.Find("DeckB/Pad");
@@ -583,6 +598,7 @@ namespace DeckRogue.Audio
                 out _filterB, out _percB, out _musicB, out _lineB, out _loopLabelB, out _loopImageB);
             _startARect = padA != null ? padA.Find("StartTransport") as RectTransform : null;
             _startBRect = padB != null ? padB.Find("StartTransport") as RectTransform : null;
+            _bassARect = _bassAImage != null ? _bassAImage.rectTransform : null;
             _bassBRect = _bassBImage != null ? _bassBImage.rectTransform : null;
             _filterARect = _filterA != null ? _filterA.transform as RectTransform : null;
             _percARect = _percA != null ? _percA.transform as RectTransform : null;
@@ -663,7 +679,7 @@ namespace DeckRogue.Audio
                 font,
                 solid,
                 Locale.Pick("PAUSE", "ПАУЗА"),
-                new Color(0.10f, 0.36f, 0.35f, 1f),
+                PauseGreen,
                 Ink,
                 22,
                 new Vector2(0.015f, 0.90f),
@@ -689,6 +705,9 @@ namespace DeckRogue.Audio
 
             ApplyBoothLayout(force: true);
             Canvas.ForceUpdateCanvases();
+            foreach (Selectable control in ui.GetComponentsInChildren<Selectable>(true))
+                if (control.GetComponent<BoothControlFeedback>() == null)
+                    control.gameObject.AddComponent<BoothControlFeedback>();
         }
 
         public void SetCratePick(Action<int> onCratePick)
@@ -747,11 +766,11 @@ namespace DeckRogue.Audio
         public void SetConsoleSelected(bool selected)
         {
             if (_consoleImage != null)
-                _consoleImage.color = selected ? new Color(0.72f, 0.90f, 1f, 1f) : Color.white;
+                _consoleImage.color = selected ? new Color(0.72f, 0.86f, 1f, 1f) : Color.white;
             if (_consoleHit != null)
                 _consoleHit.color = selected
-                    ? new Color(0.35f, 0.78f, 0.86f, 1f)
-                    : new Color(0.14f, 0.16f, 0.24f, 1f);
+                    ? new Color(DeckA.r, DeckA.g, DeckA.b, 0.28f)
+                    : new Color(0f, 0f, 0f, 0f);
         }
 
         /// <summary>
@@ -797,6 +816,25 @@ namespace DeckRogue.Audio
 
         /// <summary>Root for pause/settings overlays above the booth.</summary>
         public Transform OverlayRoot => _canvas != null ? _canvas.transform : null;
+
+        /// <summary>
+        /// One quiet reminder in the free slot between the set and clock. Empty hides it.
+        /// </summary>
+        public void SetQuietLine(string value)
+        {
+            if (_quietLine == null)
+                return;
+
+            string shown = value ?? "";
+            bool show = shown.Length > 0;
+            if (_quietLine.gameObject.activeSelf != show)
+                _quietLine.gameObject.SetActive(show);
+            if (!show || _quietLine.text == shown)
+                return;
+
+            ShellUi.RequestGlyphs(_quietLine.font, shown, _quietLine.fontSize, _quietLine.fontStyle);
+            _quietLine.text = shown;
+        }
 
         /// <summary>
         /// Live rectangle for the first-night spotlight. Inactive or empty controls report false
@@ -850,6 +888,16 @@ namespace DeckRogue.Audio
                     break;
             }
 
+            return IsCoachAnchorLive(anchor);
+        }
+
+        /// <summary>
+        /// Bass on the deck that is leaving. The starter fader card ends when B is what you hear,
+        /// so the low to mute is A's.
+        /// </summary>
+        public bool TryGetLeavingBassAnchor(out RectTransform anchor)
+        {
+            anchor = _bassARect;
             return IsCoachAnchorLive(anchor);
         }
 
@@ -909,6 +957,7 @@ namespace DeckRogue.Audio
                     ? snapshot.Act1ClubId
                     : snapshot.Venue);
             _club.SetActiveTrack(snapshot.DominantTrackId ?? "");
+            _club.SetMixFeedback(snapshot, showOutcome || showAction);
             _club.SetPerformance(
                 snapshot.BeatInBar,
                 snapshot.CrowdBand,
@@ -923,7 +972,8 @@ namespace DeckRogue.Audio
                 snapshot.DominantTrackId,
                 snapshot.DominantBassHeard,
                 snapshot.AisleOccupancy,
-                snapshot.BassClash);
+                snapshot.BassClash,
+                showOutcome || cue == HallCue.Fault ? BoothReaction.None : snapshot.Reaction);
 
             _runButton.SetActive(showAction);
             if (_secondaryRunButton != null)
@@ -934,6 +984,9 @@ namespace DeckRogue.Audio
 
             Assign(_venue, string.IsNullOrEmpty(snapshot.Venue) ? Locale.Pick("Neon Basement", "Неоновый подвал") : snapshot.Venue);
             Assign(_setLabel, snapshot.SetLabel ?? "");
+            bool showHeld = !snapshot.ShowReward && !string.IsNullOrEmpty(snapshot.HeldUpgrade);
+            SetSpan(_clock.rectTransform, 0.56f, showHeld ? 0.68f : 0.76f);
+            SetSpan(_score.rectTransform, showHeld ? 0.84f : 0.76f, 1f);
             Assign(_clock, snapshot.ClockLabel ?? "");
             string dominantId = snapshot.DominantTrackId ?? "";
             string aura = "";
@@ -943,13 +996,12 @@ namespace DeckRogue.Audio
                 Assign(_score, Locale.Pick("HYPE ", "ХАЙП ") + snapshot.Hype + "/" + snapshot.TargetHype + aura);
             else
                 Assign(_score, Locale.Pick("HYPE ", "ХАЙП ") + snapshot.Hype + "  ×" + snapshot.Combo + aura);
-            _score.color = snapshot.Hype >= 60 ? Mint : (snapshot.Hype < 30 ? Warning : Ink);
+            _score.color = HypeYellow;
 
-            bool showHeld = !snapshot.ShowReward && !string.IsNullOrEmpty(snapshot.HeldUpgrade);
             _upgradeChip.SetActive(showHeld);
             if (showHeld)
                 Assign(_upgradeLabel, BoothUpgrade.Title(snapshot.HeldUpgrade));
-            SetSpan(_score.rectTransform, showHeld ? 0.84f : 0.76f, 1f);
+            PaintHypeBlocks(snapshot);
 
             // Club request / cue takes the goal band. Full string so the briefing can wrap.
             bool hasRequest = !string.IsNullOrEmpty(snapshot.ClubRequestLabel);
@@ -963,9 +1015,11 @@ namespace DeckRogue.Audio
             _message.gameObject.SetActive(showFeedback);
             if (showFeedback)
             {
-                Assign(_message, feedback);
-                _message.color = showOutcome ? Ink : ReplyColor(cue);
+                AssignWrapped(_message, feedback);
+                PaintFeedbackPlate(showOutcome ? HallCue.None : cue);
             }
+            else if (_messagePlate != null && _messagePlate.gameObject.activeSelf)
+                _messagePlate.gameObject.SetActive(false);
             ShowReward(snapshot);
             PaintCrate(snapshot);
             PaintCueBadges(snapshot);
@@ -989,7 +1043,50 @@ namespace DeckRogue.Audio
             ApplyDeck(_trackA, _detailA, _stateA, _loopA, _bassA, _bassAImage, _discA, _discAMark, _switchA, _rimA, DeckA, snapshot.A);
             ApplyDeck(_trackB, _detailB, _stateB, _loopB, _bassB, _bassBImage, _discB, _discBMark, _switchB, _rimB, DeckB, snapshot.B);
             PaintMix(snapshot);
+            PaintActionFeedback(snapshot);
             PaintAct1(snapshot);
+        }
+
+        private void PaintActionFeedback(BoothSnapshot s)
+        {
+            float dt = _hasPreviousVisual
+                ? Mathf.Clamp((float)(s.ElapsedSeconds - _previousVisual.ElapsedSeconds), 0f, 0.25f) : 0f;
+            bool reset = !_hasPreviousVisual || s.ElapsedSeconds < _previousVisual.ElapsedSeconds
+                || !string.IsNullOrEmpty(s.RunAction);
+            _deckPulseA = reset ? 0f : Mathf.Max(0f, _deckPulseA - dt * 4f);
+            _deckPulseB = reset ? 0f : Mathf.Max(0f, _deckPulseB - dt * 4f);
+            if (!reset)
+            {
+                if (DeckChanged(s.A, _previousVisual.A)) _deckPulseA = 1f;
+                if (DeckChanged(s.B, _previousVisual.B)) _deckPulseB = 1f;
+                if (s.A.BassKilled != _previousVisual.A.BassKilled) PulseControl(_bassAImage.gameObject);
+                if (s.B.BassKilled != _previousVisual.B.BassKilled) PulseControl(_bassBImage.gameObject);
+                if (s.A.Loop != _previousVisual.A.Loop) PulseControl(_loopImageA.gameObject);
+                if (s.B.Loop != _previousVisual.B.Loop) PulseControl(_loopImageB.gameObject);
+                if (s.FeedbackSerial != _previousVisual.FeedbackSerial)
+                {
+                    if (s.Reaction == BoothReaction.Cue) PulseControl(_cueButton);
+                    if (s.Reaction == BoothReaction.Cut) PulseControl(_cutButton);
+                }
+            }
+            if (_rimA != null) _rimA.color = Color.Lerp(_rimA.color, DeckA, _deckPulseA * 0.65f);
+            if (_rimB != null) _rimB.color = Color.Lerp(_rimB.color, DeckB, _deckPulseB * 0.65f);
+            _previousVisual = s;
+            _hasPreviousVisual = true;
+        }
+
+        private static bool DeckChanged(DeckReadout now, DeckReadout before)
+        {
+            return now.Playing != before.Playing || now.Queued != before.Queued
+                || now.BassKilled != before.BassKilled || now.TrackName != before.TrackName
+                || now.Loop != before.Loop;
+        }
+
+        private static void PulseControl(GameObject control)
+        {
+            if (control == null) return;
+            BoothControlFeedback feedback = control.GetComponent<BoothControlFeedback>();
+            if (feedback != null) feedback.Pulse();
         }
 
         private void PaintMix(BoothSnapshot snapshot)
@@ -1023,7 +1120,7 @@ namespace DeckRogue.Audio
             if (label == null || face == null)
                 return;
             int bars = ParseLoopBars(loopReadout);
-            Assign(label, Locale.Pick("LOOP ", "ПЕТЛЯ ") + bars);
+            Assign(label, bars == 8 ? Locale.Pick("LOOP OFF", "ПЕТЛЯ ВЫКЛ") : Locale.Pick("LOOP ", "ПЕТЛЯ ") + bars);
             bool shortLoop = bars <= 4;
             face.color = shortLoop ? Warning : Face;
             label.color = shortLoop ? Night : Ink;
@@ -1104,8 +1201,8 @@ namespace DeckRogue.Audio
                 else if (onB)
                     _crateChipImages[i].color = DeckB;
                 else
-                    _crateChipImages[i].color = Inset;
-                _crateChipLabels[i].color = onA || onB ? Face : Ink;
+                    _crateChipImages[i].color = ChipIdle;
+                _crateChipLabels[i].color = onA || onB ? Face : Muted;
             }
         }
 
@@ -1194,7 +1291,7 @@ namespace DeckRogue.Audio
             {
                 if (_rewardTitles[i] != null)
                 {
-                    _rewardTitles[i].fontSize = titleSize;
+                    ShellUi.SetFontSize(_rewardTitles[i], titleSize);
                     _rewardTitles[i].horizontalOverflow = HorizontalWrapMode.Wrap;
                     _rewardTitles[i].verticalOverflow = VerticalWrapMode.Truncate;
                     AnchorText(_rewardTitles[i].rectTransform, 0f, _compactBooth ? 0.58f : 0.62f, _compactBooth ? 1f : 0.76f, 0.94f);
@@ -1202,14 +1299,14 @@ namespace DeckRogue.Audio
 
                 if (_rewardBodies[i] != null)
                 {
-                    _rewardBodies[i].fontSize = bodySize;
+                    ShellUi.SetFontSize(_rewardBodies[i], bodySize);
                     _rewardBodies[i].horizontalOverflow = HorizontalWrapMode.Wrap;
                     _rewardBodies[i].verticalOverflow = VerticalWrapMode.Truncate;
                     AnchorText(_rewardBodies[i].rectTransform, 0f, 0.06f, 1f, _compactBooth ? 0.56f : 0.58f);
                 }
 
                 if (_rewardKeys[i] != null)
-                    _rewardKeys[i].fontSize = 22;
+                    ShellUi.SetFontSize(_rewardKeys[i], 22);
 
                 Transform pad = _rewardCards[i].transform.Find("Pad");
                 var padRect = pad as RectTransform;
@@ -1287,13 +1384,83 @@ namespace DeckRogue.Audio
             return displayName.Length <= 10 ? displayName : displayName.Substring(0, 10);
         }
 
-        private static Color ReplyColor(int cue)
+        private void PaintHypeBlocks(BoothSnapshot snapshot)
         {
-            if (cue == HallCue.Clean || cue == HallCue.Drop)
-                return Mint;
-            if (cue == HallCue.Fault)
-                return Warning;
-            return Ink;
+            int cap = snapshot.TargetHype > 0 ? snapshot.TargetHype : 50;
+            int hype = snapshot.Hype < 0 ? 0 : snapshot.Hype;
+            int filled = Mathf.Clamp(Mathf.RoundToInt(hype * (float)HypeBlockCount / cap), 0, HypeBlockCount);
+            LayoutHypeBlocks();
+            for (int i = 0; i < HypeBlockCount; i++)
+            {
+                if (_hypeBlocks[i] == null)
+                    continue;
+                _hypeBlocks[i].color = i < filled ? HypeYellow : LampOff;
+            }
+        }
+
+        private void LayoutHypeBlocks()
+        {
+            if (_score == null)
+                return;
+            float slot0 = _score.rectTransform.anchorMin.x;
+            float slot1 = _score.rectTransform.anchorMax.x - 0.008f;
+            float x0 = slot1 - 0.15f;
+            if (x0 < slot0)
+                x0 = slot0;
+            const float gap = 0.003f;
+            float span = slot1 - x0;
+            float width = (span - gap * (HypeBlockCount - 1)) / HypeBlockCount;
+            if (width < 0.004f)
+                width = 0.004f;
+            for (int i = 0; i < HypeBlockCount; i++)
+            {
+                if (_hypeBlocks[i] == null)
+                    continue;
+                float x = x0 + i * (width + gap);
+                Place(_hypeBlocks[i].rectTransform, x, 0.12f, x + width, 0.34f);
+            }
+        }
+
+        private void PaintFeedbackPlate(int cue)
+        {
+            if (_message == null)
+                return;
+            bool clean = cue == HallCue.Clean;
+            bool drop = cue == HallCue.Drop;
+            if (_messagePlate != null)
+            {
+                bool show = clean || drop;
+                if (_messagePlate.gameObject.activeSelf != show)
+                    _messagePlate.gameObject.SetActive(show);
+                if (show)
+                {
+                    _messagePlate.sprite = clean ? _cleanPlate : _dropPlate;
+                    _messagePlate.color = Color.white;
+                    _messagePlate.type = Image.Type.Sliced;
+                }
+            }
+
+            if (clean)
+                _message.color = Mint;
+            else if (drop)
+                _message.color = Night;
+            else if (cue == HallCue.Fault)
+                _message.color = Warning;
+            else
+                _message.color = Ink;
+        }
+
+        private void PlaceFeedbackPlate()
+        {
+            if (_messagePlate == null || _feedbackRail == null)
+                return;
+            Place(
+                _messagePlate.rectTransform,
+                _feedbackRail.anchorMin.x,
+                _feedbackRail.anchorMin.y,
+                _feedbackRail.anchorMax.x,
+                _feedbackRail.anchorMax.y);
+            _messagePlate.rectTransform.SetSiblingIndex(_feedbackRail.GetSiblingIndex());
         }
 
         /// <summary>
@@ -1362,37 +1529,37 @@ namespace DeckRogue.Audio
                 if (large)
                     Place(_beatColumn, 0.37f, 0.200f, 0.63f, 0.560f);
                 else
-                    Place(_beatColumn, 0.37f, 0.200f, 0.63f, 0.320f);
+                    Place(_beatColumn, 0.37f, 0.258f, 0.63f, 0.350f);
             }
             else if (large)
-                Place(_beatColumn, 0.39f, 0.170f, 0.61f, 0.455f);
+                Place(_beatColumn, 0.38f, 0.24f, 0.62f, 0.46f);
             else
-                Place(_beatColumn, 0.39f, 0.170f, 0.61f, 0.280f);
+                Place(_beatColumn, 0.39f, 0.177f, 0.61f, 0.225f);
 
             if (large)
             {
+                // Four equal phrase squares, then a row of small beat dots, then the caption.
                 for (int i = 0; i < 4; i++)
                 {
-                    bool on = i == beat;
-                    bool down = i == 0;
-                    float x0 = 0.06f + i * 0.23f;
-                    float width = down ? 0.18f : 0.16f;
-                    float y0 = on ? 0.54f : 0.60f;
-                    float y1 = down ? 0.98f : (on ? 0.92f : 0.84f);
-                    Place(_beats[i].rectTransform, x0, y0, x0 + width, y1);
+                    float x0 = 0.08f + i * 0.23f;
+                    Place(_beats[i].rectTransform, x0, 0.64f, x0 + 0.16f, 0.98f);
                 }
 
                 for (int i = 0; i < 8; i++)
                 {
-                    bool on = i == bar;
-                    float x0 = 0.06f + i * 0.115f;
-                    float y0 = on ? 0.36f : 0.40f;
-                    float y1 = on ? 0.50f : 0.46f;
-                    Place(_phrase[i].rectTransform, x0, y0, x0 + (on ? 0.09f : 0.07f), y1);
+                    float x0 = 0.10f + i * 0.10f;
+                    Place(_phrase[i].rectTransform, x0, 0.48f, x0 + 0.055f, 0.58f);
                 }
 
-                Place(_position.rectTransform, 0.02f, 0.00f, 0.98f, 0.34f);
-                _position.fontSize = _compactBooth ? 44 : 30;
+                Place(_position.rectTransform, 0.02f, 0.28f, 0.98f, 0.46f);
+                ShellUi.SetFontSize(_position, _compactBooth ? 26 : 22);
+                if (_feedbackRail != null)
+                {
+                    if (_compactBooth)
+                        Place(_feedbackRail, 0.38f, 0.205f, 0.62f, 0.292f);
+                    else
+                        Place(_feedbackRail, 0.40f, 0.168f, 0.60f, 0.292f);
+                }
             }
             else
             {
@@ -1417,8 +1584,17 @@ namespace DeckRogue.Audio
                 }
 
                 Place(_position.rectTransform, 0.82f, 0.00f, 1f, 1f);
-                _position.fontSize = _compactBooth ? 36 : 24;
+                ShellUi.SetFontSize(_position, _compactBooth ? 36 : 24);
+                if (_feedbackRail != null)
+                {
+                    if (_compactBooth)
+                        Place(_feedbackRail, 0.36f, 0.135f, 0.64f, 0.252f);
+                    else
+                        Place(_feedbackRail, 0.36f, 0.115f, 0.64f, 0.172f);
+                }
             }
+
+            PlaceFeedbackPlate();
         }
 
         private void PaintGrid(int beatInBar, int barInPhrase)
@@ -1427,14 +1603,16 @@ namespace DeckRogue.Audio
             int bar = Mathf.Clamp(barInPhrase, 0, 7);
             for (int i = 0; i < 4; i++)
             {
-                if (i == beat)
-                    _beats[i].color = i == 0 ? Mint : Ink;
+                if (i < beat)
+                    _beats[i].color = Mint;
+                else if (i == beat)
+                    _beats[i].color = i == 3 ? HypeYellow : (i == 0 ? Mint : Ink);
                 else
-                    _beats[i].color = i == 0 ? LampDown : LampOff;
+                    _beats[i].color = LampOff;
             }
 
             for (int i = 0; i < 8; i++)
-                _phrase[i].color = i == bar ? Warning : LampOff;
+                _phrase[i].color = i == bar ? HypeYellow : LampOff;
         }
 
         public void SetCrossfader(float position)
@@ -1515,8 +1693,8 @@ namespace DeckRogue.Audio
             if (compact)
             {
                 // Two chip rows grow up into the old chrome band. Crossfader stays at the bottom.
-                Place(_stage, 0.02f, 0.90f, 0.98f, 1f);
-                Place(_goal.rectTransform, 0f, 0.86f, 1f, 0.90f);
+                Place(_stage, 0.02f, 0.918f, 0.98f, 1f);
+                Place(_goal.rectTransform, 0.02f, 0.86f, 0.98f, 0.918f);
                 Place(_chromeBar, 0.02f, 0.788f, 0.98f, 0.86f);
                 Place(_crateRowRect, 0.02f, 0.600f, 0.98f, 0.776f);
                 Place(_console, 0.015f, 0.012f, 0.985f, 0.590f);
@@ -1528,18 +1706,18 @@ namespace DeckRogue.Audio
                 Place(_runButtonRect, 0.37f, 0.470f, 0.63f, 0.585f);
                 if (_secondaryRunButtonRect != null)
                     Place(_secondaryRunButtonRect, 0.37f, 0.360f, 0.63f, 0.450f);
-                Place(_feedbackRail, 0.36f, 0.188f, 0.64f, 0.268f);
+                Place(_feedbackRail, 0.36f, 0.135f, 0.64f, 0.252f);
                 Place(_queuedLoad.rectTransform, 0.37f, 0.155f, 0.63f, 0.175f);
                 // ≥48px-ish pause hit on phones — top-left over the stage.
                 if (_pauseButtonRect != null)
-                    Place(_pauseButtonRect, 0.02f, 0.905f, 0.22f, 0.985f);
-                SetChromeFonts(28, 32, 18, 36, 24);
+                    Place(_pauseButtonRect, 0.02f, 0.920f, 0.22f, 0.998f);
+                SetChromeFonts(24, 32, 18, 24, 24);
             }
             else
             {
                 // Two chip rows. Strip stays above the crossfader.
-                Place(_stage, 0.03f, 0.70f, 0.97f, 1f);
-                Place(_goal.rectTransform, 0f, 0.66f, 1f, 0.70f);
+                Place(_stage, 0.03f, 0.72f, 0.97f, 1f);
+                Place(_goal.rectTransform, 0.03f, 0.66f, 0.97f, 0.72f);
                 Place(_chromeBar, 0.03f, 0.588f, 0.97f, 0.66f);
                 Place(_crateRowRect, 0.03f, 0.476f, 0.97f, 0.576f);
                 Place(_console, 0.02f, 0.014f, 0.98f, 0.468f);
@@ -1551,11 +1729,11 @@ namespace DeckRogue.Audio
                 Place(_runButtonRect, 0.39f, 0.340f, 0.61f, 0.460f);
                 if (_secondaryRunButtonRect != null)
                     Place(_secondaryRunButtonRect, 0.39f, 0.230f, 0.61f, 0.320f);
-                Place(_feedbackRail, 0.36f, 0.152f, 0.64f, 0.222f);
+                Place(_feedbackRail, 0.36f, 0.115f, 0.64f, 0.172f);
                 Place(_queuedLoad.rectTransform, 0.39f, 0.125f, 0.61f, 0.145f);
                 if (_pauseButtonRect != null)
                     Place(_pauseButtonRect, 0.015f, 0.92f, 0.12f, 0.985f);
-                SetChromeFonts(22, 26, 18, 30, 26);
+                SetChromeFonts(22, 26, 18, 22, 26);
             }
 
             if (_compactBooth)
@@ -1583,6 +1761,7 @@ namespace DeckRogue.Audio
                     Place(_consoleHitRect, 0.40f, 0.115f, 0.60f, 0.335f);
             }
 
+            PlaceFeedbackPlate();
             if (_feedbackRail != null)
                 _feedbackRail.SetAsLastSibling();
             if (_pauseButton != null)
@@ -1593,19 +1772,20 @@ namespace DeckRogue.Audio
 
         private void SetChromeFonts(int status, int clock, int message, int score, int run)
         {
-            if (_venue != null) _venue.fontSize = status;
-            if (_setLabel != null) _setLabel.fontSize = Mathf.Max(20, status - 2);
-            if (_goal != null) _goal.fontSize = status;
-            if (_clock != null) _clock.fontSize = clock;
-            if (_message != null) _message.fontSize = message;
-            if (_score != null) _score.fontSize = score;
-            if (_runButtonLabel != null) _runButtonLabel.fontSize = run;
-            if (_secondaryRunButtonLabel != null) _secondaryRunButtonLabel.fontSize = Mathf.Max(16, run - 4);
-            if (_crateHeader != null) _crateHeader.fontSize = status <= 14 ? 12 : 14;
+            if (_venue != null) ShellUi.SetFontSize(_venue, status);
+            if (_setLabel != null) ShellUi.SetFontSize(_setLabel, Mathf.Max(20, status - 2));
+            if (_goal != null) ShellUi.SetFontSize(_goal, status);
+            if (_clock != null) ShellUi.SetFontSize(_clock, clock);
+            if (_message != null) ShellUi.SetFontSize(_message, message);
+            if (_quietLine != null) ShellUi.SetFontSize(_quietLine, message);
+            if (_score != null) ShellUi.SetFontSize(_score, score);
+            if (_runButtonLabel != null) ShellUi.SetFontSize(_runButtonLabel, run);
+            if (_secondaryRunButtonLabel != null) ShellUi.SetFontSize(_secondaryRunButtonLabel, Mathf.Max(16, run - 4));
+            if (_crateHeader != null) ShellUi.SetFontSize(_crateHeader, status <= 14 ? 12 : 14);
             for (int i = 0; i < CrateCap; i++)
             {
                 if (_crateChipLabels[i] != null)
-                    _crateChipLabels[i].fontSize = status <= 14 ? 12 : 14;
+                    ShellUi.SetFontSize(_crateChipLabels[i], status <= 14 ? 12 : 14);
             }
         }
 
@@ -1630,14 +1810,14 @@ namespace DeckRogue.Audio
         {
             string name = string.IsNullOrEmpty(readout.TrackName) ? "—" : readout.TrackName;
             FitSwitcher(switcher, track, name);
-            track.color = readout.Selected ? accent : Ink;
+            track.color = Ink;
             Assign(detail, string.IsNullOrEmpty(readout.Detail) ? Locale.Pick("LOW · PERC · MUSIC", "НИЗ · УДАР · МУЗЫКА") : readout.Detail);
             Assign(state, readout.Playing && readout.Selected ? Locale.Pick("ON AIR", "В ЭФИРЕ") : readout.State);
-            state.color = readout.Playing ? accent : (readout.Queued ? Warning : Muted);
+            state.color = readout.Playing ? Ink : (readout.Queued ? Warning : Muted);
             Assign(loop, SpeakLoop(readout.Loop));
             Assign(bass, readout.BassKilled ? Locale.Pick("OFF", "ВЫКЛ") : Locale.Pick("BASS", "БАС"));
             bass.color = readout.BassKilled ? Night : Ink;
-            bassImage.color = readout.BassKilled ? Warning : Face;
+            bassImage.color = readout.BassKilled ? Warning : ChipIdle;
             FitDisc(disc);
             PlaceRim(rim, disc, readout.DimBassRim);
             disc.localRotation = Quaternion.Euler(0f, 0f, readout.Playing || readout.Queued ? -readout.SpinDegrees : 0f);
@@ -1648,8 +1828,9 @@ namespace DeckRogue.Audio
         {
             float textWidth = Measure(label.font, label.fontSize, label.fontStyle, value);
             float width = Mathf.Clamp(textWidth + 28f, 112f, 240f);
-            // Keep height under the DECK title row (title uses the top ~7% of the pad).
-            button.sizeDelta = new Vector2(width, 34f);
+            var pad = (RectTransform)button.parent;
+            width = Mathf.Min(width, pad.rect.width * 0.62f);
+            button.sizeDelta = new Vector2(width, 0f);
             AssignBudget(label, value, width - 24f);
         }
 
@@ -1736,25 +1917,26 @@ namespace DeckRogue.Audio
                 accent,
                 TextAnchor.MiddleLeft,
                 new Vector2(textLeft, 0.93f),
-                new Vector2(textLeft + 0.50f, 1f));
+                new Vector2(textRight - 0.23f, 1f));
 
             var badgeRoot = new GameObject("CueBadge");
             badgeRoot.transform.SetParent(pad, false);
             var badgeRect = badgeRoot.AddComponent<RectTransform>();
-            Place(badgeRect, textRight - 0.36f, 0.93f, textRight, 1f);
+            Place(badgeRect, textRight - 0.23f, 0.93f, textRight, 1f);
             Image cueBg = ImageOf(badgeRoot.transform, "CueReadyBg", solid, accent, false);
             Stretch(cueBg.rectTransform);
             Label(badgeRoot.transform, "CueReadyLabel", font, Locale.Pick("READY", "ГОТОВ"), 12, Face, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
             badgeRoot.SetActive(false);
             cueReady = badgeRoot;
 
-            Image trackHit = ImageOf(pad, "TrackSwitch", solid, Inset, true);
+            Image trackHit = ImageOf(pad, "TrackSwitch", solid, new Color(0f, 0f, 0f, 0f), true);
             switcher = trackHit.rectTransform;
-            switcher.anchorMin = switcher.anchorMax = new Vector2(textLeft, 1f);
+            switcher.anchorMin = new Vector2(textLeft, 0.78f);
+            switcher.anchorMax = new Vector2(textLeft, 0.93f);
             switcher.pivot = new Vector2(0f, 1f);
-            switcher.sizeDelta = new Vector2(160f, 34f);
-            // Clear the title band (~0.93–1.0) so "DECK A" is never under the chip.
-            switcher.anchoredPosition = new Vector2(0f, -34f);
+            switcher.sizeDelta = new Vector2(160f, 0f);
+            // Stretch vertically between the title and detail rows as the deck resizes.
+            switcher.anchoredPosition = Vector2.zero;
             var cycleButton = trackHit.gameObject.AddComponent<Button>();
             cycleButton.targetGraphic = trackHit;
             cycleButton.transition = Selectable.Transition.None;
@@ -1797,7 +1979,7 @@ namespace DeckRogue.Audio
             var markObject = new GameObject("Mark");
             markObject.transform.SetParent(disc, false);
             var markRect = markObject.AddComponent<RectTransform>();
-            Place(markRect, 0.42f, 0.58f, 0.58f, 0.96f);
+            Place(markRect, 0.48f, 0.76f, 0.52f, 0.92f);
             discMark = markObject.AddComponent<Image>();
             discMark.sprite = solid;
             discMark.color = Ink;
@@ -1809,9 +1991,9 @@ namespace DeckRogue.Audio
             // Transport row ≥48px @1080 (fraction of taller console pad).
             Image startImage = ButtonOf(pad, font, solid, Locale.Pick("START", "СТАРТ"), accent, Night, 17, new Vector2(0f, 0f), new Vector2(0.31f, 0.14f), start);
             startImage.gameObject.name = "StartTransport";
-            Image stopImage = ButtonOf(pad, font, solid, Locale.Pick("STOP", "СТОП"), Face, Ink, 17, new Vector2(0.345f, 0f), new Vector2(0.655f, 0.14f), stop);
+            Image stopImage = ButtonOf(pad, font, solid, Locale.Pick("STOP", "СТОП"), ChipIdle, Ink, 17, new Vector2(0.345f, 0f), new Vector2(0.655f, 0.14f), stop);
             stopImage.gameObject.name = "StopTransport";
-            bassImage = ButtonOf(pad, font, solid, Locale.Pick("BASS", "БАС"), Face, Ink, 17, new Vector2(0.69f, 0f), new Vector2(1f, 0.14f), bass);
+            bassImage = ButtonOf(pad, font, solid, Locale.Pick("BASS", "БАС"), ChipIdle, Ink, 17, new Vector2(0.69f, 0f), new Vector2(1f, 0.14f), bass);
             bassImage.gameObject.name = "BassTransport";
             bassLabel = bassImage.GetComponentInChildren<Text>();
         }
@@ -1852,7 +2034,7 @@ namespace DeckRogue.Audio
             // Narrow stem columns — short vertical travel, not wide slabs.
             perc = BuildStemSlider(pad, "Perc", font, solid, accent, Locale.Pick("PERC", "УДАР"),
                 new Vector2(0.04f, 0.18f), new Vector2(0.18f, 0.50f), 1f, onPerc);
-            music = BuildStemSlider(pad, "Music", font, solid, Ink, Locale.Pick("MUSIC", "МУЗЫКА"),
+            music = BuildStemSlider(pad, "Music", font, solid, accent, Locale.Pick("MUSIC", "МУЗЫКА"),
                 new Vector2(0.20f, 0.18f), new Vector2(0.34f, 0.50f), 1f, onMusic);
             line = BuildStemSlider(pad, "Line", font, solid, accent, Locale.Pick("LINE", "ЛИНИЯ"),
                 new Vector2(0.36f, 0.18f), new Vector2(0.50f, 0.50f), 1f, onLine);
@@ -1886,7 +2068,7 @@ namespace DeckRogue.Audio
             var rect = root.AddComponent<RectTransform>();
             Place(rect, 0.08f, 0.54f, 0.92f, 0.68f);
 
-            Image hit = ImageOf(root.transform, "Hit", solid, Inset, true);
+            Image hit = ImageOf(root.transform, "Hit", solid, new Color(0f, 0f, 0f, 0f), true);
             Stretch(hit.rectTransform);
             Label(root.transform, "Caption", font, Locale.Pick("FILTER", "ФИЛЬТР"), 12, Ink, TextAnchor.MiddleLeft,
                 new Vector2(0.02f, 0f), new Vector2(0.26f, 1f));
@@ -1909,7 +2091,7 @@ namespace DeckRogue.Audio
             handle.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             handle.rectTransform.sizeDelta = new Vector2(thumbW, thumbH);
 
-            var fill = ImageOf(area.transform, "Fill", solid, new Color(accent.r, accent.g, accent.b, 0.35f), false);
+            var fill = ImageOf(area.transform, "Fill", solid, accent, false);
             fill.rectTransform.anchorMin = new Vector2(0f, 0.38f);
             fill.rectTransform.anchorMax = new Vector2(0f, 0.62f);
             fill.rectTransform.offsetMin = Vector2.zero;
@@ -1941,7 +2123,7 @@ namespace DeckRogue.Audio
             var rect = root.AddComponent<RectTransform>();
             Place(rect, anchorMin.x, anchorMin.y, anchorMax.x, anchorMax.y);
 
-            Image hit = ImageOf(root.transform, "Hit", solid, Inset, true);
+            Image hit = ImageOf(root.transform, "Hit", solid, new Color(0f, 0f, 0f, 0f), true);
             Stretch(hit.rectTransform);
             Label(root.transform, "Caption", font, caption, 11, Ink, TextAnchor.MiddleCenter,
                 new Vector2(0.05f, 0.82f), new Vector2(0.95f, 1f));
@@ -1967,7 +2149,7 @@ namespace DeckRogue.Audio
             handle.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             handle.rectTransform.sizeDelta = new Vector2(thumbW, thumbH);
 
-            var fill = ImageOf(area.transform, "Fill", solid, new Color(accent.r, accent.g, accent.b, 0.35f), false);
+            var fill = ImageOf(area.transform, "Fill", solid, accent, false);
             fill.rectTransform.anchorMin = new Vector2(0.42f, 0f);
             fill.rectTransform.anchorMax = new Vector2(0.58f, 0f);
             fill.rectTransform.offsetMin = Vector2.zero;
@@ -2034,9 +2216,10 @@ namespace DeckRogue.Audio
 
         private GameObject BuildCrateRow(Transform parent, Font font, Sprite solid, Sprite panel, out Text header)
         {
-            Image root = ImageOf(parent, "CrateRow", panel, Color.white, false);
-            root.type = Image.Type.Sliced;
-            root.color = new Color(Panel.r, Panel.g, Panel.b, 0.96f);
+            Image root = ImageOf(parent, "CrateRow", solid, Night, false);
+            if (panel == null)
+                root.sprite = solid;
+            root.color = new Color(Night.r, Night.g, Night.b, 0f);
             // Height set by ApplyBoothLayout. Two rows of eight once the crate cap passes 8.
             Place(root.rectTransform, 0.03f, 0.508f, 0.97f, 0.550f);
 
@@ -2044,7 +2227,7 @@ namespace DeckRogue.Audio
 
             for (int i = 0; i < CrateCap; i++)
             {
-                Image chip = ImageOf(root.transform, "CrateChip" + i, solid, Inset, true);
+                Image chip = ImageOf(root.transform, "CrateChip" + i, solid, ChipIdle, true);
                 LayoutCrateChip(chip.rectTransform, i);
                 var button = chip.gameObject.AddComponent<Button>();
                 button.targetGraphic = chip;
@@ -2056,7 +2239,7 @@ namespace DeckRogue.Audio
                     if (_onCratePick != null)
                         _onCratePick(slot);
                 });
-                Text label = Label(chip.transform, "Name", font, "", 14, Ink, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
+                Text label = Label(chip.transform, "Name", font, "", 14, Muted, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
                 _crateChipImages[i] = chip;
                 _crateChipLabels[i] = label;
                 chip.gameObject.SetActive(false);
@@ -2080,7 +2263,7 @@ namespace DeckRogue.Audio
         {
             Image root = ImageOf(parent, "Act1Strip", panel, Color.white, false);
             root.type = Image.Type.Sliced;
-            root.sprite = PanelSprite(Face, Mint);
+            root.sprite = PanelSprite(Face, DeckA);
             root.color = Color.white;
             // Larger readable strip — stage top-right; clear of crossfader.
             Place(root.rectTransform, 0.62f, 0.82f, 0.96f, 0.988f);
@@ -2092,11 +2275,11 @@ namespace DeckRogue.Audio
             pad.offsetMin = new Vector2(10f, 8f);
             pad.offsetMax = new Vector2(-10f, -8f);
 
-            club = Label(pad, "Act1Club", font, "", 20, Ink, TextAnchor.MiddleLeft, new Vector2(0f, 0.70f), new Vector2(1f, 1f));
-            phase = Label(pad, "Act1Phase", font, "", 18, Mint, TextAnchor.MiddleLeft, new Vector2(0f, 0.48f), new Vector2(0.50f, 0.72f));
-            hype = Label(pad, "Act1Hype", font, "", 18, Ink, TextAnchor.MiddleRight, new Vector2(0.48f, 0.48f), new Vector2(1f, 0.72f));
-            cue = Label(pad, "Act1Cue", font, "", 17, Warning, TextAnchor.MiddleLeft, new Vector2(0f, 0.24f), new Vector2(0.55f, 0.50f));
-            score = Label(pad, "Act1Score", font, "", 16, Muted, TextAnchor.MiddleRight, new Vector2(0.50f, 0.24f), new Vector2(1f, 0.50f));
+            club = Label(pad, "Act1Club", font, "", 20, Ink, TextAnchor.MiddleLeft, new Vector2(0f, 0.74f), new Vector2(1f, 1f));
+            phase = Label(pad, "Act1Phase", font, "", 18, Mint, TextAnchor.MiddleLeft, new Vector2(0f, 0.50f), new Vector2(0.50f, 0.74f));
+            hype = Label(pad, "Act1Hype", font, "", 18, HypeYellow, TextAnchor.MiddleRight, new Vector2(0.50f, 0.50f), new Vector2(1f, 0.74f));
+            cue = Label(pad, "Act1Cue", font, "", 17, Warning, TextAnchor.MiddleLeft, new Vector2(0f, 0.26f), new Vector2(0.55f, 0.50f));
+            score = Label(pad, "Act1Score", font, "", 16, Muted, TextAnchor.MiddleRight, new Vector2(0.55f, 0.26f), new Vector2(1f, 0.50f));
             debug = Label(pad, "Act1Hint", font, "", 16, Ink, TextAnchor.MiddleLeft, new Vector2(0f, 0f), new Vector2(1f, 0.26f));
         }
 
@@ -2112,8 +2295,8 @@ namespace DeckRogue.Audio
         {
             const float trackHeight = 10f;
             // Compact XF cap (hit = full panel Hit image).
-            const float thumbW = 12f;
-            const float thumbH = 24f;
+            const float thumbW = 16f;
+            const float thumbH = 30f;
             const float trackLeft = 0.28f;
             const float trackRight = 0.72f;
 
@@ -2161,6 +2344,7 @@ namespace DeckRogue.Audio
         private static Image ButtonOf(Transform parent, Font font, Sprite sprite, string caption, Color face, Color textColor, int fontSize, Vector2 anchorMin, Vector2 anchorMax, Action clicked)
         {
             Image image = ImageOf(parent, caption, sprite, face, true);
+            ShellUi.StyleSwitch(image);
             Place(image.rectTransform, anchorMin.x, anchorMin.y, anchorMax.x, anchorMax.y);
             var button = image.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
@@ -2199,8 +2383,7 @@ namespace DeckRogue.Audio
             rect.offsetMin = new Vector2(6f, 2f);
             rect.offsetMax = new Vector2(-6f, -2f);
             var text = root.AddComponent<Text>();
-            text.font = font;
-            text.fontSize = size;
+            ShellUi.SetFontSize(text, size);
             ShellUi.UseWeight(text, FontStyle.Bold);
             text.alignment = anchor;
             text.color = color;
@@ -2210,7 +2393,7 @@ namespace DeckRogue.Audio
             text.supportRichText = false;
             text.raycastTarget = false;
             string shown = value ?? "";
-            ShellUi.RequestGlyphs(font, shown, size, text.fontStyle);
+            ShellUi.RequestGlyphs(text.font, shown, size, text.fontStyle);
             text.text = shown;
             root.AddComponent<RectMask2D>();
             return text;
@@ -2305,9 +2488,9 @@ namespace DeckRogue.Audio
             if (Measure(label.font, size, style, value) <= limit)
                 return value;
 
-            const string ellipsis = "...";
+            const string ellipsis = "…";
             if (Measure(label.font, size, style, ellipsis) > limit)
-                return value;
+                return "";
 
             int low = 0;
             int high = value.Length;
@@ -2399,7 +2582,7 @@ namespace DeckRogue.Audio
 
         private static Sprite PanelSprite(Color fill, Color border)
         {
-            const int size = 16;
+            const int size = 18;
             var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
             texture.filterMode = FilterMode.Point;
             texture.wrapMode = TextureWrapMode.Clamp;
@@ -2408,13 +2591,18 @@ namespace DeckRogue.Audio
             {
                 for (int x = 0; x < size; x++)
                 {
-                    bool edge = x < 2 || y < 2 || x >= size - 2 || y >= size - 2;
-                    texture.SetPixel(x, y, edge ? border : fill);
+                    int edge = Mathf.Min(Mathf.Min(x, y), Mathf.Min(size - 1 - x, size - 1 - y));
+                    Color metal = Color.Lerp(fill, border, 0.28f);
+                    if (edge == 0) metal = Color.Lerp(fill, Color.black, 0.6f);
+                    else if (edge == 1) metal = y > size / 2 ? border : Color.Lerp(border, fill, 0.55f);
+                    else if (edge == 2) metal = Color.Lerp(border, fill, 0.75f);
+                    else metal = Color.Lerp(fill, Color.white, 0.055f * y / size);
+                    texture.SetPixel(x, y, metal);
                 }
             }
 
             texture.Apply();
-            return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), size, 0, SpriteMeshType.FullRect, new Vector4(4f, 4f, 4f, 4f));
+            return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), size, 0, SpriteMeshType.FullRect, new Vector4(5f, 5f, 5f, 5f));
         }
 
         private static Sprite DiscSprite()
@@ -2425,8 +2613,7 @@ namespace DeckRogue.Audio
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.hideFlags = HideFlags.HideAndDontSave;
             var clear = new Color32(0, 0, 0, 0);
-            var hole = new Color32(12, 14, 22, 255);
-            var groove = new Color32(168, 168, 168, 255);
+            var hole = new Color32(12, 10, 20, 255);
             var vinyl = new Color32(255, 255, 255, 255);
             int center = 24;
             for (int y = 0; y < size; y++)
@@ -2446,8 +2633,11 @@ namespace DeckRogue.Audio
                         texture.SetPixel(x, y, vinyl);
                     else
                     {
-                        int ring = (int)Mathf.Sqrt(distance);
-                        texture.SetPixel(x, y, ((ring / 2) & 1) == 0 ? vinyl : groove);
+                        float radius = Mathf.Sqrt(distance);
+                        float grazing = Mathf.Abs((dx * 0.84f + dy * 0.54f) / radius);
+                        float shine = Mathf.Pow(grazing, 8f) * 0.43f;
+                        float level = 0.12f + shine + ((int)radius % 3 == 0 ? 0.13f : 0f);
+                        texture.SetPixel(x, y, new Color(level, level, level + 0.06f));
                     }
                 }
             }

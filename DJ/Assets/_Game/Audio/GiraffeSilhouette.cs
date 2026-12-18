@@ -181,6 +181,9 @@ namespace DeckRogue.Audio
             Fill(pixels, width, height, ox + 1, headY + 6, 1, 3, Hide);
             Fill(pixels, width, height, ox - 1, headY + 8, 1, 1, Spot);
             Fill(pixels, width, height, ox + 1, headY + 8, 1, 1, Spot);
+            Fill(pixels, width, height, ox + 2, headY, 7, 3, Hide);
+            Fill(pixels, width, height, ox + 7, headY + 2, 2, 1, Spot);
+            Fill(pixels, width, height, ox - 3, neckY + 3, 1, neckH - 5, Spot);
             int eyeRow = headY + 3;
             if (lookDown)
                 eyeRow -= 1;

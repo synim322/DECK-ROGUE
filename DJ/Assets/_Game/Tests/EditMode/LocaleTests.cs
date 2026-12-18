@@ -26,7 +26,7 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual("Neon Basement", CampaignCatalog.DisplayName(Act1ClubIds.NeonBasement));
             Assert.AreEqual("Promoter", CampaignCast.RoleName(CampaignCast.Mira.Id, CampaignCast.Mira.Role));
             StringAssert.StartsWith("club ", SamplePlace());
-            StringAssert.Contains("crossfader", FreshCoachBody());
+            StringAssert.Contains("already playing", FreshCoachBody());
             StringAssert.Contains("One chair in the center", TrackAura.CardBody(TrackAura.AmberBloomId));
             StringAssert.Contains("thousand nights", CampaignStory.IntroPages[0].Body);
         }
@@ -41,8 +41,8 @@ namespace DeckRogue.Core.Tests
             string[] route = Act1Route.Build(7);
             StringAssert.StartsWith("клуб ", SamplePlace());
             StringAssert.Contains(CampaignCatalog.DisplayName(route[0]), SamplePlace());
-            Assert.IsFalse(FreshCoachBody().Contains("crossfader"));
-            Assert.AreEqual("Открой ночь", FreshCoachTitle());
+            Assert.IsFalse(FreshCoachBody().Contains("already playing"));
+            Assert.AreEqual("Слушай", FreshCoachTitle());
             StringAssert.Contains("Один стул в центре", TrackAura.CardBody(TrackAura.AmberBloomId));
             Assert.IsFalse(TrackAura.CardBody(TrackAura.AmberBloomId).Contains("One chair"));
             StringAssert.Contains("тысяча ночей", CampaignStory.IntroPages[0].Body);

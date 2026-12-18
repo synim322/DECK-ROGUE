@@ -43,7 +43,7 @@ namespace DeckRogue.Audio
     /// A live set draws 1, 3, 6, 15, or 21 from the arc. Fault does not empty that floor.
     /// Pose, palette, and the room silhouette carry the hit. No full-frame strobes.
     /// </summary>
-    public sealed class PixelClubView
+    public sealed partial class PixelClubView
     {
         private const int Width = 480;
         private const int Height = 168;
@@ -120,9 +120,6 @@ namespace DeckRogue.Audio
         private static readonly int[] AuraMoteX = { 40, 90, 140, 190, 250, 310, 370, 430 };
         private static readonly int[] AuraMoteY = { 52, 70, 58, 80, 64, 76, 50, 81 };
 
-        private static readonly string[] GlyphN = { "10001", "11001", "10101", "10011", "10001" };
-        private static readonly string[] GlyphE = { "11111", "10000", "11110", "10000", "11111" };
-        private static readonly string[] GlyphO = { "01110", "10001", "10001", "10001", "01110" };
 
         private readonly Texture2D _texture;
         private readonly Color32[] _pixels = new Color32[Width * Height];
@@ -152,6 +149,7 @@ namespace DeckRogue.Audio
         private string _drawnTrack = "";
         private float _drawnAisle = 1f;
         private bool _drawnClash;
+        private BoothReaction _reaction;
         private int _verbBeat = -2;
         private bool _verbBass;
         private bool _verbReduced;
@@ -167,6 +165,7 @@ namespace DeckRogue.Audio
         private struct ExitWalker
         {
             public int StartX;
+            public int Person;
             public int Foot;
             public int StepsLeft;
         }
@@ -196,16 +195,64 @@ namespace DeckRogue.Audio
             public Color32 Beam;
         }
 
+        private Color32[] _hallArt;
+        private const int ProjectionSize = 48;
+        private readonly Color32[] _projections;
+        private const int PropWidth = 128;
+        private readonly Color32[] _propPixels = new Color32[PropWidth * Height];
+        private readonly Color32[] _danceCast;
+        private const int CastWidth = 32;
+        private const int CastHeight = 40;
+        private const int CastFrames = 8;
+        private const int CastMoves = 6;
+        private const int CastPeople = 6;
+        private enum DanceMove { Nod, Step, Reach, Crouch, Walk, Sway }
+
+        private void DrawDancer(int x, int foot, int person, DanceMove move, float phase)
+        {
+            if (move != DanceMove.Walk)
+                ReactDancer(ref x, ref foot, person, ref move, ref phase);
+            int frame = Mathf.FloorToInt(Mathf.Repeat(phase, 2f) * 4f);
+            int stride = CastFrames * CastWidth;
+            // Unity stores the bottom scanline first. Artwork rows run from top to bottom.
+            int row = CastPeople * CastMoves - 1 - (person % CastPeople * CastMoves + (int)move);
+            int start = row * CastHeight * stride + frame * CastWidth;
+            for (int sy = 0; sy < CastHeight; sy++)
+            {
+                int y = foot + sy - 2;
+                if ((uint)y >= Height) continue;
+                for (int sx = 0; sx < CastWidth; sx++)
+                {
+                    int dx = x - CastWidth / 2 + sx;
+                    Color32 c = _danceCast[start + sy * stride + sx];
+                    if (c.a != 0 && (uint)dx < Width)
+                    {
+                        if (_mixLive && !_mixFault && sy > 20 && sx > 0
+                            && _danceCast[start + sy * stride + sx - 1].a == 0)
+                            c = Color.Lerp(c, _pal.Mint, Mathf.Clamp01(_mixEnergy * 0.2f + _eventStrength * 0.3f));
+                        _pixels[y * Width + dx] = c;
+                    }
+                }
+            }
+            if (move != DanceMove.Walk) DrawAudienceGesture(x, foot, person);
+        }
+
         public PixelClubView(RawImage target)
         {
             _texture = new Texture2D(Width, Height, TextureFormat.RGBA32, false);
             _texture.filterMode = FilterMode.Point;
             _texture.wrapMode = TextureWrapMode.Clamp;
             _texture.hideFlags = HideFlags.HideAndDontSave;
+            var cast = Resources.Load<Texture2D>("DanceCast");
+            if (cast != null && cast.width == CastWidth * CastFrames && cast.height == CastHeight * CastMoves * CastPeople)
+                _danceCast = cast.GetPixels32();
+            var projections = Resources.Load<Texture2D>("RewardProjections");
+            if (projections != null && projections.width == ProjectionSize * 13 && projections.height == ProjectionSize)
+                _projections = projections.GetPixels32();
             target.texture = _texture;
             target.color = Color.white;
             target.raycastTarget = false;
-            _pal = BuildPalette(ClubTheme.NeonBasement);
+            LoadClubLook(_theme);
             _drawnBeat = 0;
             _band = 0;
             _cue = HallCue.None;
@@ -225,12 +272,7 @@ namespace DeckRogue.Audio
         /// </summary>
         public void SetClubTheme(string clubId)
         {
-            ClubTheme next = ResolveTheme(clubId);
-            if (next == _theme)
-                return;
-            _theme = next;
-            _pal = BuildPalette(next);
-            _drawnBeat = -1;
+            SetClubTheme(ResolveTheme(clubId));
         }
 
         public void SetClubTheme(ClubTheme theme)
@@ -238,8 +280,15 @@ namespace DeckRogue.Audio
             if (theme == _theme)
                 return;
             _theme = theme;
-            _pal = BuildPalette(theme);
+            LoadClubLook(theme);
             _drawnBeat = -1;
+        }
+
+        private void LoadClubLook(ClubTheme theme)
+        {
+            _pal = BuildPalette(theme);
+            var hall = Resources.Load<Texture2D>("Hall" + theme);
+            _hallArt = hall != null && hall.width == Width && hall.height == Height ? hall.GetPixels32() : null;
         }
 
         /// <summary>
@@ -304,7 +353,8 @@ namespace DeckRogue.Audio
             string dominantTrackId = null,
             bool bassHeard = true,
             float aisleOccupancy = 1f,
-            bool bassClash = false)
+            bool bassClash = false,
+            BoothReaction reaction = BoothReaction.None)
         {
             if (!string.IsNullOrEmpty(clubId))
                 SetClubTheme(clubId);
@@ -358,7 +408,7 @@ namespace DeckRogue.Audio
 
             bool ladderSame = crowdHeads == _drawnHeads
                 && _exitCount == _drawnExitCount
-                && (crowdHeads <= 0 || (bassHeard == _drawnBass && trackKey == _drawnTrack));
+                && bassHeard == _drawnBass && trackKey == _drawnTrack;
             bool aisleSame = Mathf.Abs(aisleOccupancy - _drawnAisle) <= 0.02f;
             if (beat == _drawnBeat
                 && band == _band
@@ -372,6 +422,7 @@ namespace DeckRogue.Audio
                 && _trackMood == _drawnMood
                 && ladderSame
                 && aisleSame
+                && reaction == _reaction
                 && bassClash == _drawnClash)
                 return;
             _drawnBeat = beat;
@@ -390,6 +441,7 @@ namespace DeckRogue.Audio
             _drawnTrack = trackKey;
             _drawnAisle = aisleOccupancy;
             _drawnClash = bassClash;
+            _reaction = reaction;
             Draw(beat, band, cue, riser, signFlash, intensity, impulse, phase, population, motionStep, crowdHeads, trackKey, bassHeard, aisleOccupancy, bassClash);
         }
 
@@ -552,154 +604,156 @@ namespace DeckRogue.Audio
             switch (theme)
             {
                 case ClubTheme.Warehouse:
+                    // Sodium and steel. The room is yellow, not a purple wash.
                     return new ClubPalette
                     {
-                        Void = new Color32(6, 8, 12, 255),
-                        Wall = new Color32(18, 22, 28, 255),
-                        Floor = new Color32(10, 12, 16, 255),
-                        FloorLine = new Color32(40, 48, 56, 255),
-                        Shadow = new Color32(8, 6, 10, 255),
-                        Panel = new Color32(42, 48, 58, 255),
-                        Brick = new Color32(58, 64, 72, 255),
-                        Stage = new Color32(14, 16, 22, 255),
-                        StageEdge = new Color32(72, 84, 96, 255),
-                        CrowdCold = new Color32(118, 128, 140, 255),
-                        CrowdMid = new Color32(148, 156, 168, 255),
-                        CrowdHot = new Color32(188, 198, 210, 255),
-                        AccentA = new Color32(140, 168, 196, 255),
-                        AccentADim = new Color32(58, 72, 88, 255),
-                        AccentB = new Color32(160, 176, 184, 255),
-                        AccentBDim = new Color32(64, 72, 80, 255),
-                        Mint = new Color32(120, 196, 188, 255),
-                        Amber = new Color32(196, 180, 120, 255),
-                        Ray = new Color32(120, 140, 160, 28),
-                        Fog = new Color32(70, 80, 92, 36),
-                        Beam = new Color32(150, 170, 190, 40)
+                        Void = new Color32(12, 8, 6, 255),
+                        Wall = new Color32(32, 26, 18, 255),
+                        Floor = new Color32(18, 14, 10, 255),
+                        FloorLine = new Color32(56, 44, 28, 255),
+                        Shadow = new Color32(8, 6, 4, 255),
+                        Panel = new Color32(48, 40, 30, 255),
+                        Brick = new Color32(78, 60, 36, 255),
+                        Stage = new Color32(20, 16, 12, 255),
+                        StageEdge = new Color32(96, 76, 40, 255),
+                        CrowdCold = new Color32(110, 90, 64, 255),
+                        CrowdMid = new Color32(168, 132, 72, 255),
+                        CrowdHot = new Color32(214, 176, 88, 255),
+                        AccentA = new Color32(244, 196, 64, 255),
+                        AccentADim = new Color32(128, 92, 32, 255),
+                        AccentB = new Color32(140, 148, 156, 255),
+                        AccentBDim = new Color32(70, 74, 80, 255),
+                        Mint = new Color32(244, 196, 64, 255),
+                        Amber = new Color32(244, 196, 64, 255),
+                        Ray = new Color32(244, 196, 64, 26),
+                        Fog = new Color32(78, 60, 36, 28),
+                        Beam = new Color32(244, 196, 64, 32)
                     };
                 case ClubTheme.BassFactory:
                     return new ClubPalette
                     {
-                        Void = new Color32(8, 4, 4, 255),
-                        Wall = new Color32(28, 14, 12, 255),
-                        Floor = new Color32(12, 6, 6, 255),
-                        FloorLine = new Color32(56, 28, 18, 255),
-                        Shadow = new Color32(14, 6, 4, 255),
-                        Panel = new Color32(48, 24, 18, 255),
-                        Brick = new Color32(86, 42, 28, 255),
-                        Stage = new Color32(18, 8, 6, 255),
-                        StageEdge = new Color32(120, 52, 28, 255),
-                        CrowdCold = new Color32(148, 96, 84, 255),
-                        CrowdMid = new Color32(196, 120, 88, 255),
-                        CrowdHot = new Color32(240, 168, 96, 255),
-                        AccentA = new Color32(232, 120, 48, 255),
-                        AccentADim = new Color32(112, 48, 22, 255),
-                        AccentB = new Color32(244, 168, 72, 255),
-                        AccentBDim = new Color32(128, 64, 28, 255),
-                        Mint = new Color32(220, 148, 72, 255),
-                        Amber = new Color32(255, 196, 88, 255),
-                        Ray = new Color32(220, 110, 40, 32),
-                        Fog = new Color32(90, 36, 18, 30),
-                        Beam = new Color32(255, 140, 48, 44)
+                        Void = new Color32(12, 4, 2, 255),
+                        Wall = new Color32(36, 16, 10, 255),
+                        Floor = new Color32(16, 6, 4, 255),
+                        FloorLine = new Color32(72, 32, 16, 255),
+                        Shadow = new Color32(8, 4, 2, 255),
+                        Panel = new Color32(56, 40, 36, 255),
+                        Brick = new Color32(88, 48, 32, 255),
+                        Stage = new Color32(22, 8, 6, 255),
+                        StageEdge = new Color32(140, 56, 24, 255),
+                        CrowdCold = new Color32(150, 80, 48, 255),
+                        CrowdMid = new Color32(204, 104, 48, 255),
+                        CrowdHot = new Color32(240, 150, 64, 255),
+                        AccentA = new Color32(255, 100, 36, 255),
+                        AccentADim = new Color32(120, 44, 16, 255),
+                        AccentB = new Color32(180, 186, 190, 255),
+                        AccentBDim = new Color32(80, 72, 68, 255),
+                        Mint = new Color32(255, 100, 36, 255),
+                        Amber = new Color32(240, 150, 64, 255),
+                        Ray = new Color32(255, 100, 36, 28),
+                        Fog = new Color32(88, 48, 32, 26),
+                        Beam = new Color32(255, 100, 36, 34)
                     };
                 case ClubTheme.TheSignal:
                     return new ClubPalette
                     {
-                        Void = new Color32(2, 4, 8, 255),
-                        Wall = new Color32(6, 10, 16, 255),
-                        Floor = new Color32(4, 6, 10, 255),
-                        FloorLine = new Color32(20, 40, 48, 255),
-                        Shadow = new Color32(2, 4, 8, 255),
-                        Panel = new Color32(12, 22, 30, 255),
-                        Brick = new Color32(18, 36, 44, 255),
-                        Stage = new Color32(4, 8, 12, 255),
-                        StageEdge = new Color32(40, 180, 200, 255),
-                        CrowdCold = new Color32(72, 110, 128, 255),
-                        CrowdMid = new Color32(96, 160, 176, 255),
-                        CrowdHot = new Color32(160, 230, 240, 255),
-                        AccentA = new Color32(64, 230, 255, 255),
-                        AccentADim = new Color32(24, 72, 88, 255),
-                        AccentB = new Color32(48, 200, 220, 255),
-                        AccentBDim = new Color32(20, 60, 72, 255),
-                        Mint = new Color32(80, 240, 255, 255),
-                        Amber = new Color32(120, 220, 240, 255),
-                        Ray = new Color32(40, 200, 230, 36),
-                        Fog = new Color32(8, 20, 28, 40),
-                        Beam = new Color32(80, 240, 255, 56)
+                        Void = new Color32(6, 4, 16, 255),
+                        Wall = new Color32(20, 12, 42, 255),
+                        Floor = new Color32(8, 6, 18, 255),
+                        FloorLine = new Color32(44, 30, 78, 255),
+                        Shadow = new Color32(4, 2, 12, 255),
+                        Panel = new Color32(24, 16, 52, 255),
+                        Brick = new Color32(48, 32, 84, 255),
+                        Stage = new Color32(18, 10, 40, 255),
+                        StageEdge = new Color32(96, 72, 170, 255),
+                        CrowdCold = new Color32(88, 64, 140, 255),
+                        CrowdMid = new Color32(150, 90, 190, 255),
+                        CrowdHot = new Color32(210, 160, 230, 255),
+                        AccentA = new Color32(120, 220, 255, 255),
+                        AccentADim = new Color32(40, 56, 110, 255),
+                        AccentB = new Color32(170, 110, 230, 255),
+                        AccentBDim = new Color32(72, 40, 110, 255),
+                        Mint = new Color32(120, 220, 255, 255),
+                        Amber = new Color32(170, 110, 230, 255),
+                        Ray = new Color32(170, 110, 230, 24),
+                        Fog = new Color32(48, 32, 84, 30),
+                        Beam = new Color32(120, 220, 255, 40)
                     };
                 case ClubTheme.DreamLounge:
+                    // Night room. Warm lamps are the practical. Not a daylight wash.
                     return new ClubPalette
                     {
-                        Void = new Color32(12, 8, 18, 255),
-                        Wall = new Color32(42, 28, 56, 255),
-                        Floor = new Color32(20, 14, 32, 255),
-                        FloorLine = new Color32(78, 52, 96, 255),
-                        Shadow = new Color32(16, 10, 24, 255),
-                        Panel = new Color32(58, 40, 72, 255),
-                        Brick = new Color32(88, 60, 96, 255),
-                        Stage = new Color32(24, 16, 36, 255),
-                        StageEdge = new Color32(120, 84, 132, 255),
-                        CrowdCold = new Color32(132, 108, 148, 255),
-                        CrowdMid = new Color32(176, 132, 160, 255),
-                        CrowdHot = new Color32(214, 168, 176, 255),
-                        AccentA = new Color32(196, 120, 168, 255),
-                        AccentADim = new Color32(92, 48, 84, 255),
-                        AccentB = new Color32(140, 112, 196, 255),
-                        AccentBDim = new Color32(64, 48, 96, 255),
-                        Mint = new Color32(168, 140, 186, 255),
-                        Amber = new Color32(196, 140, 120, 255),
-                        Ray = new Color32(160, 100, 180, 24),
-                        Fog = new Color32(80, 48, 96, 28),
-                        Beam = new Color32(180, 120, 200, 32)
+                        Void = new Color32(8, 6, 16, 255),
+                        Wall = new Color32(24, 16, 36, 255),
+                        Floor = new Color32(10, 8, 18, 255),
+                        FloorLine = new Color32(32, 22, 40, 255),
+                        Shadow = new Color32(6, 4, 12, 255),
+                        Panel = new Color32(36, 24, 44, 255),
+                        Brick = new Color32(64, 40, 56, 255),
+                        Stage = new Color32(16, 10, 26, 255),
+                        StageEdge = new Color32(80, 52, 68, 255),
+                        CrowdCold = new Color32(96, 76, 104, 255),
+                        CrowdMid = new Color32(150, 110, 124, 255),
+                        CrowdHot = new Color32(190, 150, 140, 255),
+                        AccentA = new Color32(232, 156, 64, 255),
+                        AccentADim = new Color32(112, 68, 32, 255),
+                        AccentB = new Color32(120, 72, 110, 255),
+                        AccentBDim = new Color32(64, 36, 58, 255),
+                        Mint = new Color32(120, 72, 110, 255),
+                        Amber = new Color32(232, 156, 64, 255),
+                        Ray = new Color32(232, 156, 64, 18),
+                        Fog = new Color32(24, 16, 36, 40),
+                        Beam = new Color32(232, 156, 64, 22)
                     };
                 case ClubTheme.RaveDistrict:
                     return new ClubPalette
                     {
-                        Void = new Color32(6, 2, 10, 255),
-                        Wall = new Color32(28, 6, 32, 255),
-                        Floor = new Color32(12, 4, 14, 255),
-                        FloorLine = new Color32(64, 16, 48, 255),
-                        Shadow = new Color32(10, 2, 12, 255),
-                        Panel = new Color32(48, 12, 40, 255),
-                        Brick = new Color32(72, 16, 56, 255),
-                        Stage = new Color32(18, 4, 20, 255),
-                        StageEdge = new Color32(180, 32, 120, 255),
-                        CrowdCold = new Color32(110, 36, 96, 255),
-                        CrowdMid = new Color32(180, 40, 140, 255),
-                        CrowdHot = new Color32(240, 64, 168, 255),
-                        AccentA = new Color32(255, 40, 140, 255),
-                        AccentADim = new Color32(120, 16, 64, 255),
-                        AccentB = new Color32(64, 240, 120, 255),
-                        AccentBDim = new Color32(20, 88, 48, 255),
-                        Mint = new Color32(80, 230, 140, 255),
-                        Amber = new Color32(255, 80, 160, 255),
-                        Ray = new Color32(255, 40, 140, 28),
-                        Fog = new Color32(80, 12, 48, 32),
-                        Beam = new Color32(64, 255, 140, 36)
+                        Void = new Color32(6, 6, 16, 255),
+                        Wall = new Color32(16, 18, 40, 255),
+                        Floor = new Color32(8, 10, 22, 255),
+                        FloorLine = new Color32(36, 40, 72, 255),
+                        Shadow = new Color32(4, 6, 14, 255),
+                        Panel = new Color32(24, 28, 56, 255),
+                        Brick = new Color32(40, 44, 80, 255),
+                        Stage = new Color32(12, 14, 32, 255),
+                        StageEdge = new Color32(70, 78, 140, 255),
+                        CrowdCold = new Color32(70, 80, 140, 255),
+                        CrowdMid = new Color32(180, 150, 64, 255),
+                        CrowdHot = new Color32(220, 190, 80, 255),
+                        AccentA = new Color32(255, 214, 72, 255),
+                        AccentADim = new Color32(120, 96, 28, 255),
+                        AccentB = new Color32(80, 140, 255, 255),
+                        AccentBDim = new Color32(32, 56, 120, 255),
+                        Mint = new Color32(80, 140, 255, 255),
+                        Amber = new Color32(255, 214, 72, 255),
+                        Ray = new Color32(255, 214, 72, 20),
+                        Fog = new Color32(16, 18, 40, 36),
+                        Beam = new Color32(80, 140, 255, 28)
                     };
                 case ClubTheme.ChromePier:
                     return new ClubPalette
                     {
                         Void = new Color32(4, 10, 14, 255),
-                        Wall = new Color32(16, 32, 40, 255),
-                        Floor = new Color32(8, 18, 24, 255),
-                        FloorLine = new Color32(40, 72, 80, 255),
-                        Shadow = new Color32(4, 12, 16, 255),
-                        Panel = new Color32(28, 48, 56, 255),
-                        Brick = new Color32(48, 72, 80, 255),
-                        Stage = new Color32(10, 22, 28, 255),
-                        StageEdge = new Color32(120, 168, 176, 255),
-                        CrowdCold = new Color32(96, 120, 128, 255),
-                        CrowdMid = new Color32(150, 170, 168, 255),
-                        CrowdHot = new Color32(198, 214, 206, 255),
-                        AccentA = new Color32(72, 220, 210, 255),
-                        AccentADim = new Color32(24, 80, 84, 255),
-                        AccentB = new Color32(240, 176, 64, 255),
-                        AccentBDim = new Color32(120, 84, 28, 255),
-                        Mint = new Color32(120, 210, 200, 255),
-                        Amber = new Color32(240, 180, 72, 255),
-                        Ray = new Color32(80, 180, 190, 26),
-                        Fog = new Color32(20, 48, 56, 32),
-                        Beam = new Color32(160, 220, 210, 36)
+                        Wall = new Color32(12, 28, 36, 255),
+                        Floor = new Color32(6, 16, 22, 255),
+                        FloorLine = new Color32(28, 56, 64, 255),
+                        Shadow = new Color32(4, 8, 12, 255),
+                        Panel = new Color32(22, 40, 48, 255),
+                        Brick = new Color32(40, 64, 72, 255),
+                        Stage = new Color32(8, 20, 26, 255),
+                        StageEdge = new Color32(90, 140, 150, 255),
+                        CrowdCold = new Color32(80, 110, 118, 255),
+                        CrowdMid = new Color32(140, 170, 168, 255),
+                        CrowdHot = new Color32(190, 210, 200, 255),
+                        AccentA = new Color32(64, 210, 200, 255),
+                        AccentADim = new Color32(20, 72, 76, 255),
+                        AccentB = new Color32(230, 170, 64, 255),
+                        AccentBDim = new Color32(110, 78, 28, 255),
+                        Mint = new Color32(64, 210, 200, 255),
+                        Amber = new Color32(230, 170, 64, 255),
+                        Ray = new Color32(64, 210, 200, 22),
+                        Fog = new Color32(12, 28, 36, 34),
+                        Beam = new Color32(64, 210, 200, 30)
                     };
                 case ClubTheme.TheStaticThrone:
                     return new ClubPalette
@@ -707,49 +761,49 @@ namespace DeckRogue.Audio
                         Void = new Color32(8, 8, 10, 255),
                         Wall = new Color32(22, 22, 26, 255),
                         Floor = new Color32(12, 12, 14, 255),
-                        FloorLine = new Color32(48, 48, 56, 255),
+                        FloorLine = new Color32(40, 40, 48, 255),
                         Shadow = new Color32(6, 6, 8, 255),
                         Panel = new Color32(36, 36, 42, 255),
-                        Brick = new Color32(58, 56, 64, 255),
-                        Stage = new Color32(14, 14, 18, 255),
-                        StageEdge = new Color32(140, 140, 150, 255),
-                        CrowdCold = new Color32(96, 96, 104, 255),
-                        CrowdMid = new Color32(132, 130, 140, 255),
-                        CrowdHot = new Color32(176, 174, 184, 255),
+                        Brick = new Color32(54, 52, 60, 255),
+                        Stage = new Color32(16, 16, 20, 255),
+                        StageEdge = new Color32(120, 120, 128, 255),
+                        CrowdCold = new Color32(90, 90, 98, 255),
+                        CrowdMid = new Color32(130, 128, 138, 255),
+                        CrowdHot = new Color32(168, 166, 176, 255),
                         AccentA = new Color32(196, 196, 204, 255),
                         AccentADim = new Color32(72, 72, 80, 255),
-                        AccentB = new Color32(132, 104, 168, 255),
-                        AccentBDim = new Color32(60, 44, 80, 255),
-                        Mint = new Color32(180, 180, 188, 255),
-                        Amber = new Color32(160, 140, 120, 255),
-                        Ray = new Color32(160, 160, 170, 22),
-                        Fog = new Color32(40, 40, 48, 30),
-                        Beam = new Color32(180, 180, 190, 32)
+                        AccentB = new Color32(132, 96, 168, 255),
+                        AccentBDim = new Color32(60, 40, 80, 255),
+                        Mint = new Color32(196, 196, 204, 255),
+                        Amber = new Color32(132, 96, 168, 255),
+                        Ray = new Color32(196, 196, 204, 16),
+                        Fog = new Color32(22, 22, 26, 28),
+                        Beam = new Color32(196, 196, 204, 24)
                     };
                 case ClubTheme.GlassCathedral:
                     return new ClubPalette
                     {
-                        Void = new Color32(6, 10, 20, 255),
-                        Wall = new Color32(18, 32, 56, 255),
-                        Floor = new Color32(10, 16, 32, 255),
-                        FloorLine = new Color32(48, 72, 110, 255),
-                        Shadow = new Color32(6, 10, 22, 255),
-                        Panel = new Color32(28, 48, 78, 255),
-                        Brick = new Color32(70, 96, 130, 255),
-                        Stage = new Color32(12, 20, 40, 255),
-                        StageEdge = new Color32(160, 196, 220, 255),
-                        CrowdCold = new Color32(150, 176, 200, 255),
-                        CrowdMid = new Color32(186, 206, 220, 255),
-                        CrowdHot = new Color32(220, 230, 236, 255),
-                        AccentA = new Color32(186, 224, 255, 255),
-                        AccentADim = new Color32(48, 80, 112, 255),
-                        AccentB = new Color32(232, 196, 120, 255),
-                        AccentBDim = new Color32(112, 84, 40, 255),
-                        Mint = new Color32(200, 230, 240, 255),
-                        Amber = new Color32(232, 196, 120, 255),
-                        Ray = new Color32(180, 210, 240, 26),
-                        Fog = new Color32(40, 60, 90, 28),
-                        Beam = new Color32(200, 230, 255, 36)
+                        Void = new Color32(4, 8, 18, 255),
+                        Wall = new Color32(12, 24, 48, 255),
+                        Floor = new Color32(6, 12, 28, 255),
+                        FloorLine = new Color32(28, 48, 88, 255),
+                        Shadow = new Color32(4, 8, 20, 255),
+                        Panel = new Color32(18, 36, 64, 255),
+                        Brick = new Color32(36, 64, 100, 255),
+                        Stage = new Color32(8, 16, 36, 255),
+                        StageEdge = new Color32(80, 120, 160, 255),
+                        CrowdCold = new Color32(70, 100, 140, 255),
+                        CrowdMid = new Color32(110, 140, 170, 255),
+                        CrowdHot = new Color32(160, 190, 200, 255),
+                        AccentA = new Color32(170, 210, 240, 255),
+                        AccentADim = new Color32(40, 70, 110, 255),
+                        AccentB = new Color32(220, 180, 90, 255),
+                        AccentBDim = new Color32(100, 72, 32, 255),
+                        Mint = new Color32(170, 210, 240, 255),
+                        Amber = new Color32(220, 180, 90, 255),
+                        Ray = new Color32(170, 210, 240, 20),
+                        Fog = new Color32(12, 24, 48, 32),
+                        Beam = new Color32(220, 180, 90, 24)
                     };
                 case ClubTheme.NightExchange:
                     return new ClubPalette
@@ -757,99 +811,99 @@ namespace DeckRogue.Audio
                         Void = new Color32(4, 6, 12, 255),
                         Wall = new Color32(10, 16, 32, 255),
                         Floor = new Color32(6, 10, 18, 255),
-                        FloorLine = new Color32(36, 48, 32, 255),
+                        FloorLine = new Color32(24, 40, 32, 255),
                         Shadow = new Color32(4, 6, 10, 255),
-                        Panel = new Color32(18, 28, 22, 255),
-                        Brick = new Color32(32, 44, 36, 255),
-                        Stage = new Color32(8, 14, 16, 255),
-                        StageEdge = new Color32(196, 154, 64, 255),
-                        CrowdCold = new Color32(72, 96, 88, 255),
-                        CrowdMid = new Color32(164, 140, 72, 255),
-                        CrowdHot = new Color32(220, 184, 88, 255),
-                        AccentA = new Color32(72, 200, 128, 255),
-                        AccentADim = new Color32(24, 72, 48, 255),
-                        AccentB = new Color32(210, 88, 64, 255),
-                        AccentBDim = new Color32(96, 36, 28, 255),
-                        Mint = new Color32(88, 196, 140, 255),
-                        Amber = new Color32(232, 176, 64, 255),
-                        Ray = new Color32(200, 150, 48, 24),
-                        Fog = new Color32(16, 24, 20, 30),
-                        Beam = new Color32(232, 180, 72, 32)
+                        Panel = new Color32(16, 28, 24, 255),
+                        Brick = new Color32(28, 40, 36, 255),
+                        Stage = new Color32(8, 12, 18, 255),
+                        StageEdge = new Color32(160, 130, 48, 255),
+                        CrowdCold = new Color32(64, 90, 80, 255),
+                        CrowdMid = new Color32(150, 130, 64, 255),
+                        CrowdHot = new Color32(210, 180, 80, 255),
+                        AccentA = new Color32(64, 200, 120, 255),
+                        AccentADim = new Color32(20, 72, 44, 255),
+                        AccentB = new Color32(210, 72, 56, 255),
+                        AccentBDim = new Color32(90, 32, 28, 255),
+                        Mint = new Color32(64, 200, 120, 255),
+                        Amber = new Color32(160, 130, 48, 255),
+                        Ray = new Color32(160, 130, 48, 20),
+                        Fog = new Color32(10, 16, 32, 30),
+                        Beam = new Color32(64, 200, 120, 24)
                     };
                 case ClubTheme.RoofRelay:
                     return new ClubPalette
                     {
                         Void = new Color32(2, 6, 16, 255),
-                        Wall = new Color32(8, 18, 40, 255),
-                        Floor = new Color32(4, 10, 22, 255),
-                        FloorLine = new Color32(24, 48, 88, 255),
-                        Shadow = new Color32(2, 6, 14, 255),
-                        Panel = new Color32(16, 32, 64, 255),
-                        Brick = new Color32(28, 48, 84, 255),
-                        Stage = new Color32(6, 14, 28, 255),
-                        StageEdge = new Color32(64, 120, 180, 255),
-                        CrowdCold = new Color32(64, 88, 140, 255),
-                        CrowdMid = new Color32(96, 128, 176, 255),
-                        CrowdHot = new Color32(150, 180, 210, 255),
+                        Wall = new Color32(8, 16, 40, 255),
+                        Floor = new Color32(4, 8, 20, 255),
+                        FloorLine = new Color32(20, 40, 80, 255),
+                        Shadow = new Color32(2, 4, 12, 255),
+                        Panel = new Color32(14, 28, 60, 255),
+                        Brick = new Color32(24, 44, 80, 255),
+                        Stage = new Color32(6, 12, 28, 255),
+                        StageEdge = new Color32(48, 90, 150, 255),
+                        CrowdCold = new Color32(50, 72, 120, 255),
+                        CrowdMid = new Color32(80, 110, 160, 255),
+                        CrowdHot = new Color32(130, 160, 190, 255),
                         AccentA = new Color32(255, 186, 48, 255),
-                        AccentADim = new Color32(112, 72, 16, 255),
-                        AccentB = new Color32(96, 168, 255, 255),
-                        AccentBDim = new Color32(32, 64, 120, 255),
-                        Mint = new Color32(120, 190, 255, 255),
+                        AccentADim = new Color32(110, 72, 16, 255),
+                        AccentB = new Color32(90, 160, 255, 255),
+                        AccentBDim = new Color32(28, 56, 110, 255),
+                        Mint = new Color32(90, 160, 255, 255),
                         Amber = new Color32(255, 186, 48, 255),
-                        Ray = new Color32(80, 140, 220, 26),
-                        Fog = new Color32(8, 20, 48, 34),
-                        Beam = new Color32(255, 190, 64, 36)
+                        Ray = new Color32(90, 160, 255, 20),
+                        Fog = new Color32(8, 16, 40, 36),
+                        Beam = new Color32(255, 186, 48, 28)
                     };
                 case ClubTheme.FinalFestival:
                     return new ClubPalette
                     {
-                        Void = new Color32(14, 4, 6, 255),
-                        Wall = new Color32(40, 12, 16, 255),
-                        Floor = new Color32(20, 8, 8, 255),
-                        FloorLine = new Color32(88, 36, 24, 255),
-                        Shadow = new Color32(16, 4, 6, 255),
-                        Panel = new Color32(64, 24, 20, 255),
-                        Brick = new Color32(110, 36, 32, 255),
-                        Stage = new Color32(28, 10, 10, 255),
-                        StageEdge = new Color32(220, 160, 48, 255),
-                        CrowdCold = new Color32(150, 64, 56, 255),
-                        CrowdMid = new Color32(200, 96, 48, 255),
-                        CrowdHot = new Color32(255, 168, 64, 255),
-                        AccentA = new Color32(255, 204, 72, 255),
-                        AccentADim = new Color32(128, 84, 24, 255),
-                        AccentB = new Color32(255, 64, 84, 255),
-                        AccentBDim = new Color32(120, 24, 36, 255),
-                        Mint = new Color32(255, 196, 96, 255),
-                        Amber = new Color32(255, 180, 48, 255),
-                        Ray = new Color32(255, 140, 48, 28),
-                        Fog = new Color32(80, 20, 16, 30),
-                        Beam = new Color32(255, 200, 72, 40)
+                        Void = new Color32(12, 4, 6, 255),
+                        Wall = new Color32(36, 10, 14, 255),
+                        Floor = new Color32(16, 6, 8, 255),
+                        FloorLine = new Color32(72, 28, 24, 255),
+                        Shadow = new Color32(10, 4, 6, 255),
+                        Panel = new Color32(56, 20, 18, 255),
+                        Brick = new Color32(96, 28, 28, 255),
+                        Stage = new Color32(24, 8, 10, 255),
+                        StageEdge = new Color32(180, 120, 40, 255),
+                        CrowdCold = new Color32(130, 50, 44, 255),
+                        CrowdMid = new Color32(180, 80, 40, 255),
+                        CrowdHot = new Color32(230, 150, 56, 255),
+                        AccentA = new Color32(255, 196, 64, 255),
+                        AccentADim = new Color32(120, 80, 20, 255),
+                        AccentB = new Color32(220, 56, 64, 255),
+                        AccentBDim = new Color32(100, 20, 28, 255),
+                        Mint = new Color32(255, 196, 64, 255),
+                        Amber = new Color32(255, 196, 64, 255),
+                        Ray = new Color32(220, 56, 64, 22),
+                        Fog = new Color32(36, 10, 14, 28),
+                        Beam = new Color32(255, 196, 64, 28)
                     };
                 default:
                     return new ClubPalette
                     {
-                        Void = new Color32(6, 6, 16, 255),
-                        Wall = new Color32(16, 14, 36, 255),
-                        Floor = new Color32(8, 8, 18, 255),
-                        FloorLine = new Color32(36, 32, 64, 255),
-                        Shadow = new Color32(10, 6, 14, 255),
-                        Panel = new Color32(34, 36, 64, 255),
-                        Brick = new Color32(58, 40, 78, 255),
-                        Stage = new Color32(12, 10, 28, 255),
-                        StageEdge = new Color32(72, 56, 120, 255),
-                        CrowdCold = new Color32(120, 128, 176, 255),
-                        CrowdMid = new Color32(188, 128, 168, 255),
-                        CrowdHot = new Color32(236, 188, 156, 255),
-                        AccentA = new Color32(88, 196, 255, 255),
-                        AccentADim = new Color32(40, 72, 128, 255),
-                        AccentB = new Color32(168, 120, 255, 255),
-                        AccentBDim = new Color32(72, 48, 120, 255),
-                        Mint = new Color32(94, 212, 177, 255),
-                        Amber = new Color32(242, 196, 96, 255),
-                        Ray = new Color32(72, 140, 255, 30),
-                        Fog = new Color32(40, 28, 80, 28),
-                        Beam = new Color32(96, 200, 255, 40)
+                        Void = new Color32(8, 6, 22, 255),
+                        Wall = new Color32(22, 16, 48, 255),
+                        Floor = new Color32(10, 8, 24, 255),
+                        FloorLine = new Color32(42, 32, 72, 255),
+                        Shadow = new Color32(6, 4, 16, 255),
+                        Panel = new Color32(28, 22, 52, 255),
+                        Brick = new Color32(52, 36, 78, 255),
+                        Stage = new Color32(14, 10, 32, 255),
+                        StageEdge = new Color32(80, 64, 150, 255),
+                        CrowdCold = new Color32(96, 80, 150, 255),
+                        CrowdMid = new Color32(200, 110, 170, 255),
+                        CrowdHot = new Color32(130, 210, 230, 255),
+                        AccentA = new Color32(110, 230, 255, 255),
+                        AccentADim = new Color32(36, 64, 112, 255),
+                        AccentB = new Color32(230, 110, 180, 255),
+                        AccentBDim = new Color32(100, 44, 96, 255),
+                        Mint = new Color32(110, 230, 255, 255),
+                        Amber = new Color32(230, 110, 180, 255),
+                        Ray = new Color32(230, 110, 180, 26),
+                        Fog = new Color32(52, 36, 78, 32),
+                        Beam = new Color32(110, 230, 255, 36)
                     };
             }
         }
@@ -872,21 +926,35 @@ namespace DeckRogue.Audio
             bool bassClash)
         {
             ClubPalette p = _pal;
-            Fill(p.Void);
-            FillRect(0, 40, Width, Height - 40, p.Wall);
-            FillRect(0, 0, Width, 34, p.Floor);
-            FillRect(0, 32, Width, 5, p.FloorLine);
+            if (_hallArt != null)
+            {
+                System.Array.Copy(_hallArt, _pixels, _pixels.Length);
+            }
+            else
+            {
+                Fill(p.Void);
+                FillRect(0, 40, Width, Height - 40, p.Wall);
+                FillRect(0, 0, Width, 34, p.Floor);
+                FillRect(0, 32, Width, 5, p.FloorLine);
+            }
 
             bool fault = cue == HallCue.Fault;
             bool down = beat == 0;
             HallVisualStage stage = ResolveStage(population, impulse, fault);
             int mood = MoodFor(stage);
             // Lamps and the shell follow the room, not a cheer bump on an empty floor.
-            DrawAtmosphere(mood);
-            DrawStageShell(p, mood);
             bool hotCones = !fault && down
                 && (stage == HallVisualStage.Rave || stage == HallVisualStage.Trash);
-            DrawArchitecture(p, hotCones);
+            if (_hallArt == null)
+            {
+                DrawAtmosphere(mood);
+                DrawStageShell(p, mood);
+                DrawArchitecture(p, hotCones);
+            }
+            else if (hotCones && !GameSettings.ReducedFlashing)
+            {
+                BlendRect(0, 0, Width, 4, p.Fog);
+            }
 
             bool mintPeak = !fault && down
                 && (stage == HallVisualStage.Rave || stage == HallVisualStage.Trash);
@@ -908,39 +976,25 @@ namespace DeckRogue.Audio
             DrawLamp(116, 108, leftBulb, p);
             DrawLamp(340, 108, rightBulb, p);
             DrawSign(156, 92, leftBulb, signFlash, p);
+            if (_theme == ClubTheme.DreamLounge)
+            {
+                // Warm rope over the couches. The helper stays warm with the bass off. The hall stays night.
+                bool still = GameSettings.ReducedFlashing;
+                WarmLampRopeSilhouette.StampLounge(_pixels, Width, Height, 84, 100, beat, bassHeard, still, bassClash);
+                WarmLampRopeSilhouette.StampLounge(_pixels, Width, Height, 396, 100, beat, bassHeard, still, bassClash);
+            }
 
             if (_theme == ClubTheme.ChromePier)
                 FillRect(0, 8, Width, 2, p.AccentB);
 
+            DrawRewardProjection(motionPhase, bassHeard, bassClash);
+            DrawMixLighting(motionPhase);
             if (crowdHeads > 0)
                 DrawLadderCrowd(beat, impulse, motionPhase, motionStep, crowdHeads, trackId, bassHeard, p);
             else
                 DrawCrowd(beat, impulse, motionPhase, motionStep, stage, p);
 
-            switch (RewardBody.ForTrack(trackId))
-            {
-                case RewardBody.Kind.Giraffe:
-                    GiraffeSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
-                    break;
-                case RewardBody.Kind.GlassSheet:
-                    GlassSheetSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
-                    break;
-                case RewardBody.Kind.SmokeColumn:
-                    SmokeColumnSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
-                    break;
-                case RewardBody.Kind.Chair:
-                    ChairSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
-                    break;
-                case RewardBody.Kind.WeldingMask:
-                    WeldingMaskSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
-                    break;
-                case RewardBody.Kind.IceCourier:
-                    IceCourierSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
-                    break;
-                case RewardBody.Kind.EmptyCoat:
-                    EmptyCoatSilhouette.Stamp(_pixels, Width, Height, Width / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
-                    break;
-            }
+            DrawRewardProp(RewardBody.ForTrack(trackId), beat, bassHeard, aisleOccupancy, bassClash);
 
             if (mintPeak && !GameSettings.ReducedFlashing && _theme != ClubTheme.RaveDistrict)
                 DrawMintBeatFlash(p);
@@ -948,10 +1002,144 @@ namespace DeckRogue.Audio
             if (Has(HallLook(), ClubSilhouette.Antenna))
                 DrawSignalBeams(beat, down, GameSettings.ReducedFlashing ? Mathf.Min(mood, 1) : mood, p);
 
-            DrawTrackWash(beat);
-
+            DrawTrackWash(GameSettings.ReducedFlashing ? 0 : beat);
             _texture.SetPixels32(_pixels);
             _texture.Apply(false);
+        }
+
+        private void DrawRewardProp(RewardBody.Kind kind, int beat, bool bassHeard, float aisleOccupancy, bool bassClash)
+        {
+            if (kind == RewardBody.Kind.None)
+                return;
+            System.Array.Clear(_propPixels, 0, _propPixels.Length);
+            switch (kind)
+            {
+                case RewardBody.Kind.Giraffe:
+                    GiraffeSilhouette.Stamp(_propPixels, PropWidth, Height, PropWidth / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.GlassSheet:
+                    GlassSheetSilhouette.Stamp(_propPixels, PropWidth, Height, PropWidth / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.SmokeColumn:
+                    SmokeColumnSilhouette.Stamp(_propPixels, PropWidth, Height, PropWidth / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.Chair:
+                    ChairSilhouette.Stamp(_propPixels, PropWidth, Height, PropWidth / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.WeldingMask:
+                    WeldingMaskSilhouette.Stamp(_propPixels, PropWidth, Height, PropWidth / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.IceCourier:
+                    IceCourierSilhouette.Stamp(_propPixels, PropWidth, Height, PropWidth / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.EmptyCoat:
+                    EmptyCoatSilhouette.Stamp(_propPixels, PropWidth, Height, PropWidth / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                case RewardBody.Kind.LampRope:
+                    WarmLampRopeSilhouette.Stamp(_propPixels, PropWidth, Height, PropWidth / 2, 18, beat, bassHeard, GameSettings.ReducedFlashing, aisleOccupancy, bassClash);
+                    break;
+                default:
+                    RewardStageArt.Stamp(_propPixels, PropWidth, 18, kind, beat,
+                        bassHeard && !bassClash && !GameSettings.ReducedFlashing);
+                    break;
+            }
+
+            // Side light separates the moving prop from the detailed hall behind it.
+            int offset = (Width - PropWidth) / 2;
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 1; x < PropWidth - 1; x++)
+                {
+                    int i = y * PropWidth + x;
+                    Color32 c = _propPixels[i];
+                    if (c.a == 0)
+                    {
+                        // One pixel of dark ink keeps the silhouette readable over bright crowds.
+                        if (_propPixels[i - 1].a != 0 || _propPixels[i + 1].a != 0 ||
+                            (y > 0 && _propPixels[i - PropWidth].a != 0) ||
+                            (y + 1 < Height && _propPixels[i + PropWidth].a != 0))
+                            _pixels[y * Width + offset + x] = new Color32(12, 9, 24, 255);
+                        continue;
+                    }
+                    if (y > 23 && _propPixels[i - 1].a == 0)
+                        c = Color32.Lerp(c, new Color32(94, 178, 253, 255), 0.60f);
+                    else if (y > 23 && _propPixels[i + 1].a == 0)
+                        c = Color32.Lerp(c, new Color32(253, 168, 118, 255), 0.46f);
+                    int at = y * Width + offset + x;
+                    float opacity = _propPixels[i].a / 255f;
+                    c.a = 255;
+                    _pixels[at] = opacity >= 1f ? c : Color32.Lerp(_pixels[at], c, opacity);
+                }
+            }
+        }
+
+        private void DrawRewardProjection(float phase, bool bass, bool clash)
+        {
+            if (_trackMood == TrackMood.None || _projections == null)
+                return;
+
+            bool still = GameSettings.ReducedFlashing || !bass || clash;
+            float t = still ? 0f : Mathf.Repeat(phase, 4f);
+            float pulse = (1f - Mathf.Cos(t * Mathf.PI * 2f)) * 0.5f;
+            int x0 = 41;
+            int y0 = 114;
+            // Later rewards have no aisle actor. Their projection is the event on stage.
+            switch (_trackMood)
+            {
+                case TrackMood.StaticCrown:
+                    x0 = 216;
+                    y0 = 42 + Mathf.RoundToInt(3f * pulse);
+                    for (int i = 0; i < 5; i++)
+                        BlendRect(x0 - 8 + i * 15, y0 - 3, 5, 1, new Color32(228, 230, 255, 135));
+                    break;
+                case TrackMood.Ledger:
+                    x0 = 216;
+                    y0 = 30;
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float arc = Mathf.Repeat(t * 0.5f + i * 0.25f, 1f);
+                        int cy = y0 + 34 + Mathf.RoundToInt(18f * Mathf.Sin(arc * Mathf.PI));
+                        BlendRect(x0 - 9 + Mathf.RoundToInt(arc * 65f), cy, 3, 4,
+                            new Color32(255, 206, 84, 220));
+                    }
+                    break;
+                case TrackMood.Skywire:
+                    x0 = 174;
+                    y0 = 34;
+                    for (int i = 0; i < 24; i++)
+                    {
+                        float u = i / 23f;
+                        int sy = y0 + 36 + Mathf.RoundToInt(20f * Mathf.Sin(u * Mathf.PI));
+                        byte alpha = Mathf.Abs(u - t * 0.25f) < 0.12f ? (byte)220 : (byte)85;
+                        BlendRect(x0 + 33 + i * 4, sy, 3, 2, new Color32(125, 225, 255, alpha));
+                    }
+                    break;
+                case TrackMood.FestivalAnthem:
+                    x0 = 216;
+                    y0 = 37;
+                    for (int i = 0; i < 16; i++)
+                    {
+                        int rise = (i * 13 + Mathf.FloorToInt(t * 12f)) % 48;
+                        int dx = (i % 2 == 0 ? -1 : 1) * (12 + rise + i % 5);
+                        BlendRect(Width / 2 + dx, y0 + 8 + rise, 3, 2,
+                            i % 3 == 0 ? _pal.AccentA : _pal.Amber);
+                    }
+                    break;
+            }
+
+            int cell = (int)_trackMood * ProjectionSize;
+            int stride = ProjectionSize * 13;
+            for (int y = 0; y < ProjectionSize; y++)
+            {
+                for (int x = 0; x < ProjectionSize; x++)
+                {
+                    Color32 ink = _projections[y * stride + cell + x];
+                    if (ink.a < 24) continue;
+                    int at = (y0 + y) * Width + x0 + x;
+                    float opacity = ((y & 3) == 0 ? 0.66f : 0.85f) + 0.07f * pulse;
+                    _pixels[at] = Color32.Lerp(_pixels[at], ink, opacity * ink.a / 255f);
+                }
+            }
         }
 
         /// <summary>
@@ -1265,10 +1453,11 @@ namespace DeckRogue.Audio
                 DrawCurtain(p);
             if (Has(look, ClubSilhouette.Bar))
                 DrawBar(p);
-            if (Has(look, ClubSilhouette.LowCeiling))
+            if (_theme == ClubTheme.NeonBasement)
                 DrawNeonTubes(p);
             if (Has(look, ClubSilhouette.EmberFloor))
                 DrawEmberFloor(p);
+            DrawFarRoom(p);
         }
 
         /// <summary>Low plaster courses, y=142–167. No truss.</summary>
@@ -1284,11 +1473,15 @@ namespace DeckRogue.Audio
             FillRect(360, 145, 22, 5, p.Shadow);
         }
 
-        /// <summary>Two short tubes. Not a word.</summary>
+        /// <summary>Broken purple runs and two side drops. Not a word, not one full-width bar.</summary>
         private void DrawNeonTubes(ClubPalette p)
         {
-            FillRect(176, 148, 36, 2, p.AccentA);
-            FillRect(268, 148, 36, 2, p.AccentB);
+            FillRect(16, 156, 120, 2, p.AccentB);
+            FillRect(344, 156, 120, 2, p.AccentB);
+            FillRect(176, 150, 40, 2, p.AccentA);
+            FillRect(264, 150, 40, 2, p.AccentA);
+            FillRect(24, 120, 2, 36, p.AccentB);
+            FillRect(454, 120, 2, 36, p.AccentA);
         }
 
         /// <summary>Left folds only, x=4–18, y=90–150.</summary>
@@ -1525,13 +1718,76 @@ namespace DeckRogue.Audio
                 if (heads != 21)
                     phase += (i % 5) * 0.35f;
                 int grounded = foot + BobStep(phase, amp);
+                if (_danceCast == null)
+                    ReactBody(ref x, ref grounded, i, ref phase);
                 bool leftUp = ((i + beat) & 1) == 0;
                 Color32 color = CrowdPaint(paint, i, foot < 28, i == 1, p);
                 FillRect(x - 5, foot - 2, 10, 2, p.Shadow);
 
+                if (_danceCast != null)
+                {
+                    DanceMove move = DanceMove.Nod;
+                    if (verbRow)
+                    {
+                        move = verb.ArmDy < -2 ? DanceMove.Reach :
+                            verb.Knee > 0 ? DanceMove.Step : DanceMove.Sway;
+                        x += verb.Lean * 2;
+                        grounded -= verb.HeadDy / 2;
+                    }
+                    else if (heads >= 21 || impulse >= 3) move = DanceMove.Reach;
+                    else if (heads >= 3) move = (i & 1) == 0 ? DanceMove.Step : DanceMove.Sway;
+                    if (!frozen)
+                    {
+                        switch (_reaction)
+                        {
+                            case BoothReaction.Filter:
+                                move = DanceMove.Sway;
+                                phase = motionPhase + i * 0.4f;
+                                break;
+                            case BoothReaction.Stems:
+                                move = DanceMove.Step;
+                                phase = motionPhase;
+                                break;
+                            case BoothReaction.Loop:
+                                move = DanceMove.Crouch;
+                                phase = Mathf.Repeat(motionPhase, 1f) * 2f;
+                                break;
+                            case BoothReaction.Cue:
+                                move = (i & 1) == (beat & 1) ? DanceMove.Reach : DanceMove.Nod;
+                                break;
+                            case BoothReaction.Cut:
+                                move = DanceMove.Reach;
+                                phase = motionPhase;
+                                break;
+                        }
+                    }
+                    DrawDancer(x, grounded, i, move, frozen ? 0f : phase);
+                    continue;
+                }
+
                 int headTop;
                 BodyPose drawn;
-                if (verbRow)
+                if (_mixLive && _mixFault)
+                {
+                    DrawSlump(x, grounded, color, out headTop);
+                    drawn = BodyPose.Slump;
+                }
+                else if (!frozen && (_reaction == BoothReaction.Cut || _eventCue == HallCue.Drop && _eventStrength > 0f))
+                {
+                    DrawPeak(x, grounded, color, true, p, out headTop);
+                    drawn = BodyPose.Peak;
+                }
+                else if (!frozen && _reaction != BoothReaction.None)
+                {
+                    if (_reaction == BoothReaction.Filter)
+                        x += Mathf.RoundToInt(Mathf.Sin((motionPhase - i * 0.3f) * Mathf.PI) * 3f);
+                    if (_reaction == BoothReaction.Loop)
+                        grounded -= (beat & 1) == 0 ? 5 : 0;
+                    bool arm = _reaction == BoothReaction.Cue ? leftUp : (beat & 1) == 0;
+                    DrawGroove(x, grounded, color, arm, out headTop);
+                    drawn = BodyPose.Groove;
+                }
+                else if (verbRow)
                 {
                     DrawVerbBody(x, grounded, color, verb, leftUp, out headTop);
                     drawn = BodyPose.Groove;
@@ -1553,6 +1809,7 @@ namespace DeckRogue.Audio
                 }
 
                 DressLadderHead(i, beat, x, grounded, headTop, drawn, paint, p);
+                DrawAudienceGesture(x, grounded, i);
             }
 
             DrawExitWalkers(p);
@@ -1814,6 +2071,12 @@ namespace DeckRogue.Audio
                 bool stride = ((w.StepsLeft / MotionStepsPerBeat) & 1) == 0;
                 int drawX = x + (stride ? 2 : 0);
                 FillRect(drawX - 5, w.Foot - 2, 10, 2, p.Shadow);
+                if (_danceCast != null)
+                {
+                    DrawDancer(drawX, w.Foot, w.Person, DanceMove.Walk,
+                        (WalkerBarSteps - w.StepsLeft) / (float)MotionStepsPerBeat);
+                    continue;
+                }
                 int ignored;
                 DrawWeak(drawX, w.Foot, p.CrowdCold, stride, out ignored);
             }
@@ -1904,13 +2167,13 @@ namespace DeckRogue.Audio
             for (int i = 0; i < oldN; i++)
             {
                 if (_slotTaken[i] == 0)
-                    AddWalker(_keepX[i], _keepFoot[i]);
+                    AddWalker(_keepX[i], _keepFoot[i], i);
             }
 
             _residentHeads = heads;
         }
 
-        private void AddWalker(int x, int foot)
+        private void AddWalker(int x, int foot, int person)
         {
             if (_exitCount >= _exits.Length)
             {
@@ -1926,6 +2189,7 @@ namespace DeckRogue.Audio
             }
 
             _exits[_exitCount].StartX = x;
+            _exits[_exitCount].Person = person;
             _exits[_exitCount].Foot = foot;
             _exits[_exitCount].StepsLeft = WalkerBarSteps;
             _exitCount++;
@@ -2113,11 +2377,22 @@ namespace DeckRogue.Audio
                     phase += (i % 5) * 0.5f;
                 int grounded = foot + BobStep(phase, amp);
 
+                if (_danceCast == null)
+                    ReactBody(ref x, ref grounded, i, ref phase);
+
                 BodyPose drawn = pose;
                 if (pose == BodyPose.GrooveRow)
                     drawn = (i == 2 || i == 5) ? BodyPose.Peak : BodyPose.Groove;
                 else if (pose == BodyPose.TrickleRow)
                     drawn = i == 1 ? BodyPose.Groove : BodyPose.Weak;
+                if (_mixLive && _theme != ClubTheme.TheStaticThrone)
+                {
+                    if (_mixFault) drawn = BodyPose.Slump;
+                    else if (_eventStrength > 0f && (_eventCue == HallCue.Drop || _eventReaction == BoothReaction.Cut))
+                        drawn = BodyPose.Peak;
+                    else if (_eventStrength > 0f && _eventReaction != BoothReaction.None)
+                        drawn = BodyPose.Groove;
+                }
 
                 // Signal is one organism: no per-index arm flip.
                 bool leftUp = signal || ((i + beat) & 1) == 0;
@@ -2140,8 +2415,21 @@ namespace DeckRogue.Audio
                 Color32 color = CrowdPaint(stage, i, front, i == 1, p);
                 FillRect(x - 5, foot - 2, 10, 2, p.Shadow);
 
+                if (_danceCast != null)
+                {
+                    DanceMove move = DanceMove.Step;
+                    if (drawn == BodyPose.Slump) move = DanceMove.Crouch;
+                    else if (drawn == BodyPose.Weak) move = DanceMove.Nod;
+                    else if (drawn == BodyPose.Peak || doKick) move = DanceMove.Reach;
+                    else if (cathedral || chrome) move = DanceMove.Sway;
+                    DrawDancer(x, grounded, i + (front ? 3 : 0), move,
+                        _theme == ClubTheme.TheStaticThrone ? 0f : phase);
+                    continue;
+                }
+
                 int headTop;
                 int dressX = x;
+                DrawAudienceGesture(x, grounded, i);
                 if (drawn == BodyPose.Slump)
                     DrawSlump(x, grounded, color, out headTop);
                 else if (cathedral)
@@ -2554,7 +2842,6 @@ namespace DeckRogue.Audio
         {
             const int boardWidth = 168;
             const int boardHeight = 44;
-            const int scale = 4;
             FillRect(x, y, boardWidth, boardHeight, p.Panel);
             // Reduced flash: border / glyph accent only — no full board fill strobe.
             Color32 glow = neon;
@@ -2571,84 +2858,403 @@ namespace DeckRogue.Audio
             FillRect(x + boardWidth - 4, y, 4, boardHeight, glow);
 
             Color32 ink = flash ? p.AccentA : neon;
-            ClubSilhouette look = HallLook();
-            if (Has(look, ClubSilhouette.LowCeiling))
+            int center = x + boardWidth / 2;
+            if (_theme == ClubTheme.BassFactory)
             {
-                int glyphWidth = 5 * scale;
-                int gap = 4;
-                int rowWidth = glyphWidth * 4 + gap * 3;
-                int textX = x + (boardWidth - rowWidth) / 2;
-                int textY = y + (boardHeight - 5 * scale) / 2;
-                DrawGlyph(textX, textY, GlyphN, scale, ink);
-                DrawGlyph(textX + glyphWidth + gap, textY, GlyphE, scale, ink);
-                DrawGlyph(textX + 2 * (glyphWidth + gap), textY, GlyphO, scale, ink);
-                DrawGlyph(textX + 3 * (glyphWidth + gap), textY, GlyphN, scale, ink);
-                return;
+                DrawWordLine(center, y + 24, "BASS", 2, 2, ink);
+                DrawWordLine(center, y + 8, "FACTORY", 2, 2, ink);
             }
-
-            const int markW = 72;
-            const int markH = 20;
-            int mx = x + (boardWidth - markW) / 2;
-            int my = y + (boardHeight - markH) / 2;
-            if (Has(look, ClubSilhouette.DockDoor))
-                DrawMarkBars(mx, my, ink);
-            else if (Has(look, ClubSilhouette.Press))
-                DrawMarkChevron(mx, my, ink);
             else
-                DrawMarkRing(mx, my, ink);
+            {
+                string word;
+                int scale;
+                int gap;
+                SignWord(_theme, out word, out scale, out gap);
+                int baseline = y + (boardHeight - 5 * scale) / 2;
+                DrawWordLine(center, baseline, word, scale, gap, ink);
+            }
+
+            if (_theme == ClubTheme.TheSignal)
+                DrawSignalMastFigure(x, y + boardHeight, p);
         }
 
-        /// <summary>Warehouse mark. Five bars, no spine, no letters.</summary>
-        private void DrawMarkBars(int x, int y, Color32 ink)
+        private static void SignWord(ClubTheme theme, out string word, out int scale, out int gap)
         {
-            int[] heights = { 20, 10, 16, 8, 14 };
-            for (int i = 0; i < heights.Length; i++)
+            switch (theme)
             {
-                int h = heights[i];
-                FillRect(x + 4 + i * 14, y + (20 - h) / 2, 8, h, ink);
+                case ClubTheme.Warehouse:
+                    word = "WAREHOUSE";
+                    scale = 2;
+                    gap = 2;
+                    return;
+                case ClubTheme.TheSignal:
+                    word = "THE SIGNAL";
+                    scale = 2;
+                    gap = 2;
+                    return;
+                case ClubTheme.DreamLounge:
+                    word = "DREAM";
+                    scale = 3;
+                    gap = 2;
+                    return;
+                case ClubTheme.RaveDistrict:
+                    word = "RAVE";
+                    scale = 4;
+                    gap = 4;
+                    return;
+                case ClubTheme.ChromePier:
+                    word = "PIER";
+                    scale = 4;
+                    gap = 4;
+                    return;
+                case ClubTheme.TheStaticThrone:
+                    word = "THRONE";
+                    scale = 3;
+                    gap = 2;
+                    return;
+                case ClubTheme.GlassCathedral:
+                    word = "GLASS";
+                    scale = 3;
+                    gap = 2;
+                    return;
+                case ClubTheme.NightExchange:
+                    word = "EXCHANGE";
+                    scale = 2;
+                    gap = 2;
+                    return;
+                case ClubTheme.RoofRelay:
+                    word = "ROOF";
+                    scale = 4;
+                    gap = 4;
+                    return;
+                case ClubTheme.FinalFestival:
+                    word = "FESTIVAL";
+                    scale = 2;
+                    gap = 2;
+                    return;
+                default:
+                    word = "NEON";
+                    scale = 4;
+                    gap = 4;
+                    return;
             }
         }
 
-        /// <summary>Factory mark. One chevron, no crossbar.</summary>
-        private void DrawMarkChevron(int x, int y, Color32 ink)
+        private static int WordWidth(string word, int scale, int gap)
         {
-            for (int s = 0; s < 9; s++)
+            int width = 0;
+            bool pendingGap = false;
+            for (int i = 0; i < word.Length; i++)
             {
-                FillRect(x + s * 4, y + s * 2, 8, 4, ink);
-                FillRect(x + 64 - s * 4, y + s * 2, 8, 4, ink);
-            }
-        }
-
-        /// <summary>Signal mark. Ring plus reticle ticks, not a letter.</summary>
-        private void DrawMarkRing(int x, int y, Color32 ink)
-        {
-            int cx = x + 36;
-            int cy = y + 10;
-            FillRect(cx - 6, cy + 6, 12, 2, ink);
-            FillRect(cx - 6, cy - 8, 12, 2, ink);
-            FillRect(cx - 10, cy - 4, 2, 8, ink);
-            FillRect(cx + 8, cy - 4, 2, 8, ink);
-            FillRect(cx - 8, cy + 4, 2, 2, ink);
-            FillRect(cx + 6, cy + 4, 2, 2, ink);
-            FillRect(cx - 8, cy - 6, 2, 2, ink);
-            FillRect(cx + 6, cy - 6, 2, 2, ink);
-            FillRect(x, cy - 1, 26, 2, ink);
-            FillRect(x + 46, cy - 1, 26, 2, ink);
-            FillRect(cx - 1, y, 2, 4, ink);
-            FillRect(cx - 1, y + 16, 2, 4, ink);
-        }
-
-        private void DrawGlyph(int x, int y, string[] rows, int scale, Color32 color)
-        {
-            for (int row = 0; row < rows.Length; row++)
-            {
-                string line = rows[row];
-                int py = y + (rows.Length - 1 - row) * scale;
-                for (int col = 0; col < line.Length; col++)
+                char c = word[i];
+                if (c == ' ')
                 {
-                    if (line[col] == '1')
+                    width += scale * 2;
+                    pendingGap = false;
+                    continue;
+                }
+
+                if (pendingGap)
+                    width += gap;
+                width += 5 * scale;
+                pendingGap = true;
+            }
+
+            return width;
+        }
+
+        private void DrawWordLine(int centerX, int baseline, string word, int scale, int gap, Color32 ink)
+        {
+            int cursor = centerX - WordWidth(word, scale, gap) / 2;
+            bool pendingGap = false;
+            for (int i = 0; i < word.Length; i++)
+            {
+                char c = word[i];
+                if (c == ' ')
+                {
+                    cursor += scale * 2;
+                    pendingGap = false;
+                    continue;
+                }
+
+                if (pendingGap)
+                    cursor += gap;
+                string bits = GlyphBits(c);
+                if (bits != null)
+                    DrawBits(cursor, baseline, bits, scale, ink);
+                cursor += 5 * scale;
+                pendingGap = true;
+            }
+        }
+
+        private void DrawBits(int x, int y, string bits, int scale, Color32 color)
+        {
+            if (bits == null || bits.Length != 25 || scale < 1)
+                return;
+
+            for (int row = 0; row < 5; row++)
+            {
+                int py = y + (4 - row) * scale;
+                for (int col = 0; col < 5; col++)
+                {
+                    if (bits[row * 5 + col] == '1')
                         FillRect(x + col * scale, py, scale, scale, color);
                 }
+            }
+        }
+
+        private static string GlyphBits(char c)
+        {
+            switch (c)
+            {
+                case 'A': return "0111010001111111000110001";
+                case 'B': return "1111010001111101000111110";
+                case 'C': return "0111110000100001000001111";
+                case 'D': return "1111010001100011000111110";
+                case 'E': return "1111110000111101000011111";
+                case 'F': return "1111110000111101000010000";
+                case 'G': return "0111110000101111000101110";
+                case 'H': return "1000110001111111000110001";
+                case 'I': return "1111100100001000010011111";
+                case 'L': return "1000010000100001000011111";
+                case 'M': return "1000111011101011000110001";
+                case 'N': return "1000111001101011001110001";
+                case 'O': return "0111010001100011000101110";
+                case 'P': return "1111010001111101000010000";
+                case 'R': return "1111010001111101010010010";
+                case 'S': return "0111110000011100000111110";
+                case 'T': return "1111100100001000010000100";
+                case 'U': return "1000110001100011000101110";
+                case 'V': return "1000110001010100101000100";
+                case 'W': return "1000110001101011010101010";
+                case 'X': return "1000101010001000101010001";
+                case 'Y': return "1000101010001000010000100";
+                default: return null;
+            }
+        }
+
+        /// <summary>
+        /// Figure and arcs sit on the sign. They do not flash. The beam under the board is the pulse.
+        /// </summary>
+        private void DrawSignalMastFigure(int boardX, int boardTop, ClubPalette p)
+        {
+            int cx = boardX + 84;
+            int y = boardTop;
+            FillRect(cx - 3, y, 6, 4, p.AccentADim);
+            FillRect(cx - 2, y + 4, 4, 6, p.AccentA);
+            FillRect(cx - 5, y + 6, 3, 3, p.AccentA);
+            FillRect(cx + 2, y + 6, 3, 3, p.AccentA);
+            FillRect(cx - 2, y + 10, 4, 4, p.AccentA);
+            FillRect(cx - 1, y + 14, 2, 8, p.AccentA);
+            FillRect(cx - 4, y + 20, 8, 2, p.AccentA);
+            FillRect(cx - 14, y + 8, 2, 2, p.AccentB);
+            FillRect(cx - 16, y + 12, 2, 4, p.AccentB);
+            FillRect(cx - 14, y + 18, 2, 2, p.AccentB);
+            FillRect(cx + 12, y + 8, 2, 2, p.AccentB);
+            FillRect(cx + 14, y + 12, 2, 4, p.AccentB);
+            FillRect(cx + 12, y + 18, 2, 2, p.AccentB);
+        }
+
+        private void DrawFarRoom(ClubPalette p)
+        {
+            switch (_theme)
+            {
+                case ClubTheme.NeonBasement:
+                    DrawPinkPosters(p);
+                    break;
+                case ClubTheme.Warehouse:
+                    DrawSodiumLamps(p);
+                    break;
+                case ClubTheme.BassFactory:
+                    DrawForgeRoom(p);
+                    break;
+                case ClubTheme.DreamLounge:
+                    DrawLoungeCouches(p);
+                    break;
+                case ClubTheme.RaveDistrict:
+                    DrawCrossingGantry(p);
+                    break;
+                case ClubTheme.ChromePier:
+                    DrawPierCrane(p);
+                    break;
+                case ClubTheme.TheStaticThrone:
+                    DrawThrone(p);
+                    break;
+                case ClubTheme.GlassCathedral:
+                    DrawRoseWindow(p);
+                    break;
+                case ClubTheme.NightExchange:
+                    DrawTickerBoard(p);
+                    break;
+                case ClubTheme.RoofRelay:
+                    DrawRoofBeacon(p);
+                    break;
+                case ClubTheme.FinalFestival:
+                    DrawBunting(p);
+                    break;
+            }
+        }
+
+        private void DrawPinkPosters(ClubPalette p)
+        {
+            DrawPoster(36, 96, p, true);
+            DrawPoster(396, 96, p, false);
+        }
+
+        private void DrawPoster(int x, int y, ClubPalette p, bool smiley)
+        {
+            FillRect(x, y, 28, 36, p.AccentB);
+            FillRect(x + 2, y + 2, 24, 32, p.Shadow);
+            if (smiley)
+            {
+                FillRect(x + 8, y + 22, 4, 4, p.AccentB);
+                FillRect(x + 16, y + 22, 4, 4, p.AccentB);
+                FillRect(x + 8, y + 12, 4, 2, p.AccentB);
+                FillRect(x + 12, y + 10, 4, 2, p.AccentB);
+                FillRect(x + 16, y + 12, 4, 2, p.AccentB);
+            }
+            else
+            {
+                FillRect(x + 6, y + 14, 16, 4, p.AccentB);
+                FillRect(x + 6, y + 18, 4, 8, p.AccentB);
+                FillRect(x + 12, y + 18, 4, 12, p.AccentB);
+                FillRect(x + 18, y + 18, 4, 8, p.AccentB);
+            }
+        }
+
+        private void DrawSodiumLamps(ClubPalette p)
+        {
+            DrawHangLamp(64, 146, 22, p);
+            DrawHangLamp(120, 146, 30, p);
+            DrawHangLamp(360, 146, 30, p);
+            DrawHangLamp(416, 146, 22, p);
+        }
+
+        private void DrawHangLamp(int x, int yoke, int drop, ClubPalette p)
+        {
+            FillRect(x, yoke - drop, 2, drop, p.Brick);
+            FillRect(x - 6, yoke - drop - 8, 14, 8, p.AccentADim);
+            FillRect(x - 4, yoke - drop - 6, 10, 4, p.AccentA);
+        }
+
+        private void DrawForgeRoom(ClubPalette p)
+        {
+            FillRect(0, 160, Width, 2, p.AccentB);
+            FillRect(0, 152, Width, 2, p.Panel);
+            for (int x = 8; x < Width; x += 48)
+                FillRect(x, 152, 2, 10, p.AccentB);
+            DrawVent(18, 108, p);
+            DrawVent(438, 108, p);
+            FillRect(200, 72, 80, 16, p.Shadow);
+            FillRect(208, 76, 64, 8, p.AccentA);
+            FillRect(220, 78, 40, 4, p.Amber);
+        }
+
+        private void DrawVent(int x, int y, ClubPalette p)
+        {
+            FillRect(x, y, 24, 24, p.Panel);
+            FillRect(x + 4, y + 4, 16, 16, p.Shadow);
+            FillRect(x + 10, y + 4, 4, 16, p.AccentB);
+            FillRect(x + 4, y + 10, 16, 4, p.AccentB);
+            FillRect(x + 10, y + 10, 4, 4, p.AccentA);
+        }
+
+        private void DrawLoungeCouches(ClubPalette p)
+        {
+            DrawCouch(52, 44, p);
+            DrawCouch(364, 44, p);
+        }
+
+        private void DrawCouch(int x, int y, ClubPalette p)
+        {
+            FillRect(x, y, 64, 10, p.AccentBDim);
+            FillRect(x, y + 10, 64, 16, p.Brick);
+            FillRect(x + 4, y + 14, 56, 8, p.Shadow);
+            FillRect(x, y, 6, 22, p.Panel);
+            FillRect(x + 58, y, 6, 22, p.Panel);
+            FillRect(x + 4, y - 4, 4, 4, p.Shadow);
+            FillRect(x + 56, y - 4, 4, 4, p.Shadow);
+        }
+
+        private void DrawCrossingGantry(ClubPalette p)
+        {
+            FillRect(36, 146, 408, 4, p.Brick);
+            FillRect(36, 146, 4, 12, p.Brick);
+            FillRect(440, 146, 4, 12, p.Brick);
+            FillRect(78, 134, 16, 12, p.Panel);
+            FillRect(82, 136, 8, 6, p.AccentA);
+            FillRect(386, 134, 16, 12, p.Panel);
+            FillRect(390, 136, 8, 6, p.AccentB);
+        }
+
+        private void DrawPierCrane(ClubPalette p)
+        {
+            FillRect(48, 80, 6, 76, p.Panel);
+            FillRect(48, 154, 96, 4, p.Brick);
+            FillRect(140, 128, 2, 26, p.AccentB);
+            FillRect(134, 124, 14, 4, p.AccentA);
+        }
+
+        private void DrawThrone(ClubPalette p)
+        {
+            FillRect(188, 42, 104, 8, p.Panel);
+            FillRect(188, 42, 8, 24, p.StageEdge);
+            FillRect(284, 42, 8, 24, p.StageEdge);
+            FillRect(196, 50, 28, 36, p.Brick);
+            FillRect(256, 50, 28, 36, p.Brick);
+            FillRect(204, 80, 12, 6, p.AccentB);
+            FillRect(264, 80, 12, 6, p.AccentB);
+        }
+
+        private void DrawRoseWindow(ClubPalette p)
+        {
+            int cx = 240;
+            int cy = 152;
+            FillRect(cx - 2, cy - 10, 4, 20, p.AccentA);
+            FillRect(cx - 10, cy - 2, 20, 4, p.AccentB);
+            FillRect(cx - 8, cy - 8, 4, 4, p.AccentA);
+            FillRect(cx + 4, cy - 8, 4, 4, p.AccentB);
+            FillRect(cx - 8, cy + 4, 4, 4, p.AccentB);
+            FillRect(cx + 4, cy + 4, 4, 4, p.AccentA);
+            FillRect(cx - 14, cy - 1, 4, 2, p.StageEdge);
+            FillRect(cx + 10, cy - 1, 4, 2, p.StageEdge);
+            FillRect(cx - 1, cy + 12, 2, 4, p.StageEdge);
+            FillRect(cx - 1, cy - 16, 2, 4, p.StageEdge);
+        }
+
+        private void DrawTickerBoard(ClubPalette p)
+        {
+            FillRect(24, 108, 100, 40, p.Panel);
+            FillRect(28, 112, 92, 32, p.Shadow);
+            for (int row = 0; row < 4; row++)
+            {
+                int y = 136 - row * 8;
+                Color32 lit = (row & 1) == 0 ? p.AccentA : p.AccentB;
+                FillRect(32, y, 20 + row * 8, 2, lit);
+                FillRect(70, y, 36 - row * 6, 2, p.AccentADim);
+            }
+        }
+
+        private void DrawRoofBeacon(ClubPalette p)
+        {
+            FillRect(0, 100, 28, 44, p.Panel);
+            FillRect(452, 104, 28, 40, p.Brick);
+            FillRect(8, 124, 6, 8, p.AccentBDim);
+            FillRect(460, 128, 6, 8, p.AccentADim);
+            FillRect(230, 156, 20, 8, p.AccentA);
+            FillRect(236, 158, 8, 4, p.Amber);
+        }
+
+        private void DrawBunting(ClubPalette p)
+        {
+            bool gold = true;
+            for (int x = 24; x < Width - 16; x += 16)
+            {
+                Color32 c = gold ? p.AccentA : p.AccentB;
+                FillRect(x, 146, 12, 2, c);
+                FillRect(x + 2, 144, 8, 2, c);
+                FillRect(x + 4, 142, 4, 2, c);
+                gold = !gold;
             }
         }
 

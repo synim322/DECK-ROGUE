@@ -176,7 +176,8 @@ namespace DeckRogue.Core.Tests
                 TrackAura.RedlineSirenId,
                 TrackAura.VelvetHushId,
                 TrackAura.HardlineYellowId,
-                TrackAura.SaltChromeId
+                TrackAura.SaltChromeId,
+                TrackAura.PrismChoirId
             };
 
             foreach (string id in halls)
@@ -301,15 +302,16 @@ namespace DeckRogue.Core.Tests
                 "Пустое пальто у гардероба, пока эта пластинка громче.",
                 "SALT coat");
             Assert.AreEqual(TrackMood.PrismChoir, TrackAura.MoodOf(TrackAura.PrismChoirId));
+            AssertHallCard(
+                TrackAura.PrismChoirId,
+                "A rope of warm lamps while this record is louder.",
+                "Трос тёплых ламп, пока эта пластинка громче.",
+                "PRISM lamps");
             Assert.AreEqual(TrackMood.Ledger, TrackAura.MoodOf(TrackAura.NightLedgerId));
             Assert.AreEqual(TrackMood.Skywire, TrackAura.MoodOf(TrackAura.SkywireId));
             Assert.AreEqual(TrackMood.StaticCrown, TrackAura.MoodOf(TrackAura.StaticCrownId));
             Assert.AreEqual(TrackMood.FestivalAnthem, TrackAura.MoodOf(TrackAura.FestivalAnthemId));
 
-            Assert.AreEqual(
-                "Buff: filter phrases pay +4 and loop snaps +3. Debuff: fuss hurts 4 more.",
-                TrackAura.CardBody(TrackAura.PrismChoirId));
-            Assert.AreEqual("PRISM +filter \u2212fuss", TrackAura.ShortTag(TrackAura.PrismChoirId));
             Assert.AreEqual(
                 "Buff: a prepped clean pays +4. Debuff: a hot-swap fumble hurts 4 more.",
                 TrackAura.CardBody(TrackAura.NightLedgerId));
@@ -410,17 +412,30 @@ namespace DeckRogue.Core.Tests
         }
 
         [Test]
-        public void Apply_PrismChoir_RaisesFilter_AndLowersFuss()
+        public void Apply_PrismChoir_LeavesFilterLoopAndFussAtBase()
         {
-            AssertFlatMood(
-                TrackAura.PrismChoirId,
-                ScoreEvent.FilterPhrase(2),
-                4d,
-                ScoreEvent.Fuss(2),
-                -4d,
-                ScoreEvent.Clean(1, 0, 1, false));
+            MixSnapshot prism = OnlyA(TrackAura.PrismChoirId);
+            Assert.AreEqual(TrackAura.PrismChoirId, TrackAuraModifier.DominantTrackId(prism));
+
+            ScoreEvent filter = ScoreEvent.FilterPhrase(2);
+            ScoreEvent applied = TrackAuraModifier.Apply(filter, prism);
+            Assert.AreEqual(4d, filter.HypeDelta, 1e-9d);
+            Assert.AreEqual(filter.HypeDelta, applied.HypeDelta, 1e-9d);
+            AssertSameIdentity(filter, applied);
+
             ScoreEvent loop = ScoreEvent.LoopSnap(6, 4);
-            Assert.AreEqual(loop.HypeDelta + 3d, TrackAuraModifier.Apply(loop, OnlyA(TrackAura.PrismChoirId)).HypeDelta, 1e-9d);
+            Assert.AreEqual(2d, loop.HypeDelta, 1e-9d);
+            Assert.AreEqual(loop.HypeDelta, TrackAuraModifier.Apply(loop, prism).HypeDelta, 1e-9d);
+
+            ScoreEvent fuss = ScoreEvent.Fuss(2);
+            Assert.AreEqual(-4d, fuss.HypeDelta, 1e-9d);
+            Assert.AreEqual(fuss.HypeDelta, TrackAuraModifier.Apply(fuss, prism).HypeDelta, 1e-9d);
+
+            ScoreEvent clean = ScoreEvent.Clean(1, 0, 1, false);
+            Assert.AreEqual(8d, clean.HypeDelta, 1e-9d);
+            Assert.AreEqual(clean.HypeDelta, TrackAuraModifier.Apply(clean, prism).HypeDelta, 1e-9d);
+
+            AssertDominantOtherDeckLeavesBuff(TrackAura.PrismChoirId, filter);
         }
 
         [Test]

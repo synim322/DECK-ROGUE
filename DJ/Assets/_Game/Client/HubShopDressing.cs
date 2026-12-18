@@ -4,8 +4,9 @@ using UnityEngine.UI;
 namespace DeckRogue.Client
 {
     /// <summary>
-    /// Daylight gear shop, the wall behind the deck cards.
-    /// Procedural panels only. The shop UI is drawn later, on top.
+    /// Afternoon gear shop behind the deck cards.
+    /// Green wall, a daylight window, a lamp, and a vendor in the header gap.
+    /// The cards stay on top.
     /// </summary>
     public static class HubShopDressing
     {
@@ -14,14 +15,8 @@ namespace DeckRogue.Client
             if (root == null)
                 return;
 
-            // Back-most layer. Cards cover the middle; the wash shows in the gaps.
-            Image wall = ShellUi.VerticalGradient(
-                root,
-                "ShopWall",
-                DayLightPalette.BrickLight,
-                DayLightPalette.Concrete,
-                4);
-            wall.raycastTarget = false;
+            // Sage wall. Cards cover the middle; the green shows in the gaps.
+            Image wall = Panel(root, "ShopWall", DayLightPalette.LeafDark, 0f, 0f, 1f, 1f);
             wall.transform.SetAsFirstSibling();
 
             BrickJamb(root);
@@ -34,6 +29,9 @@ namespace DeckRogue.Client
             CoinDish(root);
             Poster(root, "ShopPosterLeft", 0.132f, 0.046f, 0.208f, 0.152f);
             Poster(root, "ShopPosterRight", 0.848f, 0.108f, 0.962f, 0.188f);
+            WoodSign(root);
+            Vendor(root);
+            HangingLamp(root);
         }
 
         private static void BrickJamb(Transform root)
@@ -54,7 +52,7 @@ namespace DeckRogue.Client
                 Panel(
                     root,
                     "ShopBrick" + index,
-                    warm ? DayLightPalette.Brick : DayLightPalette.BrickShade,
+                    warm ? DayLightPalette.Wood : DayLightPalette.WoodDark,
                     warm ? 0.974f : 0.980f,
                     y,
                     0.998f,
@@ -65,8 +63,8 @@ namespace DeckRogue.Client
 
         private static void Dado(Transform root)
         {
-            Panel(root, "ShopDado", DayLightPalette.Brick, 0f, 0.164f, 1f, 0.190f);
-            Panel(root, "ShopDadoShade", DayLightPalette.BrickShade, 0f, 0.190f, 1f, 0.198f);
+            Panel(root, "ShopDado", DayLightPalette.Wood, 0f, 0.164f, 1f, 0.190f);
+            Panel(root, "ShopDadoShade", DayLightPalette.WoodDark, 0f, 0.190f, 1f, 0.198f);
         }
 
         private static void PegRail(Transform root)
@@ -93,19 +91,16 @@ namespace DeckRogue.Client
 
         private static void Window(Transform root)
         {
-            Image window = Panel(root, "ShopWindow", DayLightPalette.Glass, 0.72f, 0.78f, 0.96f, 0.90f);
+            // Bottom-left pocket, left of the street button. Daylight, not a night pane.
+            Image window = Panel(root, "ShopWindow", DayLightPalette.Wood, 0.008f, 0.012f, 0.20f, 0.175f);
 
-            Image pane = Panel(window.transform, "ShopWindowPane", DayLightPalette.Glass, 0.06f, 0.05f, 0.94f, 0.90f);
-            Image sky = ShellUi.VerticalGradient(
-                pane.transform,
-                "ShopWindowSky",
-                DayLightPalette.SkyTop,
-                DayLightPalette.SkyLow,
-                4);
-            sky.raycastTarget = false;
+            Image pane = Panel(window.transform, "ShopWindowPane", DayLightPalette.Sky, 0.06f, 0.05f, 0.94f, 0.90f);
+            Panel(pane.transform, "ShopWindowSky", DayLightPalette.SkyTop, 0f, 0.35f, 1f, 1f);
+            Panel(pane.transform, "ShopFarBrick", DayLightPalette.Brick, 0.52f, 0.18f, 0.94f, 0.48f);
+            Panel(pane.transform, "ShopFarLeaf", DayLightPalette.Leaf, 0.06f, 0.28f, 0.42f, 0.62f);
 
-            Panel(window.transform, "ShopMullionV", DayLightPalette.Plate, 0.47f, 0.05f, 0.53f, 0.90f);
-            Panel(window.transform, "ShopMullionH", DayLightPalette.Plate, 0.06f, 0.46f, 0.94f, 0.54f);
+            Panel(window.transform, "ShopMullionV", DayLightPalette.WoodDark, 0.47f, 0.05f, 0.53f, 0.90f);
+            Panel(window.transform, "ShopMullionH", DayLightPalette.WoodDark, 0.06f, 0.46f, 0.94f, 0.54f);
 
             Panel(window.transform, "ShopShine0", DayLightPalette.GlassShine, 0.08f, 0.12f, 0.20f, 0.28f);
             Panel(window.transform, "ShopShine1", DayLightPalette.GlassShine, 0.22f, 0.30f, 0.34f, 0.46f);
@@ -113,8 +108,8 @@ namespace DeckRogue.Client
             Panel(window.transform, "ShopShine3", DayLightPalette.GlassShine, 0.50f, 0.66f, 0.64f, 0.82f);
             Panel(window.transform, "ShopShine4", DayLightPalette.GlassShine, 0.66f, 0.82f, 0.78f, 0.90f);
 
-            Panel(window.transform, "ShopSun", DayLightPalette.Sun, 0.80f, 0.62f, 0.90f, 0.90f);
-            Panel(window.transform, "ShopGlow", DayLightPalette.BoothGlow, 0.10f, 0.84f, 0.36f, 0.90f);
+            Panel(window.transform, "ShopSun", DayLightPalette.Sun, 0.72f, 0.62f, 0.88f, 0.88f);
+            Panel(window.transform, "ShopGlow", DayLightPalette.SunCore, 0.76f, 0.70f, 0.84f, 0.82f);
 
             const int stripes = 10;
             for (int i = 0; i < stripes; i++)
@@ -126,16 +121,40 @@ namespace DeckRogue.Client
             }
         }
 
+        private static void WoodSign(Transform root)
+        {
+            // Counter rail in the gap above the cards. The locale title stays on the chip.
+            Panel(root, "ShopWoodSign", DayLightPalette.Wood, 0.36f, 0.888f, 0.70f, 0.932f);
+            Panel(root, "ShopWoodSignEdge", DayLightPalette.WoodDark, 0.36f, 0.888f, 0.70f, 0.900f);
+        }
+
+        private static void Vendor(Transform root)
+        {
+            // Beanie and apron in the open header gap. Cards do not reach this band.
+            Panel(root, "ShopVendorApron", DayLightPalette.Wood, 0.44f, 0.900f, 0.58f, 0.955f);
+            Panel(root, "ShopVendorShirt", DayLightPalette.JacketTrim, 0.455f, 0.940f, 0.565f, 0.972f);
+            Panel(root, "ShopVendorFace", DayLightPalette.Skin, 0.468f, 0.958f, 0.552f, 0.986f);
+            Panel(root, "ShopVendorBeanie", DayLightPalette.Ink, 0.462f, 0.978f, 0.558f, 1.000f);
+            Panel(root, "ShopVendorBeard", DayLightPalette.Ink, 0.478f, 0.952f, 0.542f, 0.966f);
+        }
+
+        private static void HangingLamp(Transform root)
+        {
+            Panel(root, "ShopLampCord", DayLightPalette.Ink, 0.496f, 0.972f, 0.504f, 1.000f);
+            Panel(root, "ShopLamp", DayLightPalette.Sun, 0.474f, 0.952f, 0.526f, 0.978f);
+            Panel(root, "ShopLampCore", DayLightPalette.SunCore, 0.488f, 0.960f, 0.512f, 0.972f);
+        }
+
         private static void Plant(Transform root)
         {
             Image plant = Panel(
                 root,
                 "ShopPlant",
                 new Color(0f, 0f, 0f, 0f),
-                0.01f,
-                0.02f,
-                0.12f,
-                0.18f);
+                0.012f,
+                0.018f,
+                0.07f,
+                0.07f);
             Panel(plant.transform, "ShopPlantShadow", DayLightPalette.Shadow, 0.12f, 0.00f, 0.88f, 0.10f);
             Panel(plant.transform, "ShopPot", DayLightPalette.Wood, 0.18f, 0.04f, 0.82f, 0.34f);
             Panel(plant.transform, "ShopPotRim", DayLightPalette.WoodDark, 0.08f, 0.28f, 0.92f, 0.42f);

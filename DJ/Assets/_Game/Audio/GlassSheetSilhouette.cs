@@ -60,6 +60,12 @@ namespace DeckRogue.Audio
             Fill(pixels, width, height, originX - (SheetW / 2), sheetY, SheetW, SheetH, wet ? SheetWet : SheetDry);
             Fill(pixels, width, height, originX - (SheetW / 2), sheetY, 1, SheetH, Hem);
             Fill(pixels, width, height, originX + (SheetW / 2) - 1, sheetY, 1, SheetH, Hem);
+            for (int stripe = 0; stripe < 3; stripe++)
+            {
+                for (int step = 0; step < 5; step++)
+                    Fill(pixels, width, height, originX - 6 + step, sheetY + 5 + stripe * 8 + step,
+                        3, 1, new Color32(159, 222, 231, 255));
+            }
             // Center fold. The live stream covers it. Clash misses it.
             Fill(pixels, width, height, originX, sheetY, 1, SheetH, Hem);
             Fill(pixels, width, height, originX - (SheetW / 2) - 1, sheetY + SheetH, SheetW + 2, 2, Cable);

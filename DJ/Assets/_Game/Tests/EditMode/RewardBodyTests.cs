@@ -16,10 +16,11 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(5, (int)RewardBody.Kind.WeldingMask);
             Assert.AreEqual(6, (int)RewardBody.Kind.IceCourier);
             Assert.AreEqual(7, (int)RewardBody.Kind.EmptyCoat);
+            Assert.AreEqual(8, (int)RewardBody.Kind.LampRope);
         }
 
         [Test]
-        public void ForTrack_MapsSevenBodies_LaterSpecialsStayNone()
+        public void ForTrack_PreservesOriginalBodiesAndIgnoresUnknownIds()
         {
             Assert.AreEqual("track_redline_siren", TrackAura.RedlineSirenId);
             Assert.AreEqual(RewardBody.Kind.Giraffe, RewardBody.ForTrack(TrackAura.RedlineSirenId));
@@ -36,6 +37,9 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual("track_salt_chrome", TrackAura.SaltChromeId);
             Assert.AreEqual(RewardBody.Kind.EmptyCoat, RewardBody.ForTrack(TrackAura.SaltChromeId));
             Assert.AreEqual(RewardBody.Kind.EmptyCoat, RewardBody.ForTrack("track_salt_chrome"));
+            Assert.AreEqual("track_prism_choir", TrackAura.PrismChoirId);
+            Assert.AreEqual(RewardBody.Kind.LampRope, RewardBody.ForTrack(TrackAura.PrismChoirId));
+            Assert.AreEqual(RewardBody.Kind.LampRope, RewardBody.ForTrack("track_prism_choir"));
 
             Assert.AreEqual(RewardBody.Kind.None, RewardBody.ForTrack(null));
             Assert.AreEqual(RewardBody.Kind.None, RewardBody.ForTrack(""));
@@ -44,11 +48,24 @@ namespace DeckRogue.Core.Tests
             Assert.AreEqual(RewardBody.Kind.None, RewardBody.ForTrack("TRACK_VELVET_HUSH"));
             Assert.AreEqual(RewardBody.Kind.None, RewardBody.ForTrack("TRACK_HARDLINE_YELLOW"));
             Assert.AreEqual(RewardBody.Kind.None, RewardBody.ForTrack("TRACK_SALT_CHROME"));
-            Assert.AreEqual(RewardBody.Kind.None, RewardBody.ForTrack(TrackAura.PrismChoirId));
-            Assert.AreEqual(RewardBody.Kind.None, RewardBody.ForTrack(TrackAura.NightLedgerId));
-            Assert.AreEqual(RewardBody.Kind.None, RewardBody.ForTrack(TrackAura.SkywireId));
-            Assert.AreEqual(RewardBody.Kind.None, RewardBody.ForTrack(TrackAura.StaticCrownId));
-            Assert.AreEqual(RewardBody.Kind.None, RewardBody.ForTrack(TrackAura.FestivalAnthemId));
+            Assert.AreEqual(RewardBody.Kind.None, RewardBody.ForTrack("TRACK_PRISM_CHOIR"));
+        }
+
+        [Test]
+        public void EveryRewardHasItsOwnBody()
+        {
+            var used = new System.Collections.Generic.HashSet<RewardBody.Kind>();
+            foreach (var track in TrackLibrary.CreateAct1Catalog().Tracks)
+            {
+                var body = RewardBody.ForTrack(track.Id);
+                if ((track.Flags & TrackFlags.Reward) == 0)
+                {
+                    Assert.AreEqual(RewardBody.Kind.None, body, track.Id);
+                    continue;
+                }
+                Assert.AreNotEqual(RewardBody.Kind.None, body, track.Id);
+                Assert.IsTrue(used.Add(body), track.Id);
+            }
         }
     }
 }

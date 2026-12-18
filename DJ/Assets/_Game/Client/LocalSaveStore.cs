@@ -32,8 +32,73 @@ namespace DeckRogue.Client
 #endif
         }
 
+#if UNITY_EDITOR
+        private const string FreshFlagName = "deck_rogue_fresh_play.flag";
+
+        private static string FreshFlagPath =>
+            Path.Combine(Application.persistentDataPath, FreshFlagName);
+
+        private static string BackupPath =>
+            Path.Combine(Application.persistentDataPath, SaveSchema.DocumentKey + ".backup.json");
+
+        /// <summary>
+        /// Asks the next editor <see cref="Load"/> to replace the playtest with a new profile.
+        /// The flag is consumed in Play Mode, after a quit-save of the night that was open.
+        /// The player-build document is a different file and is left alone.
+        /// </summary>
+        public static void RequestEditorFreshPlay()
+        {
+            string dir = Application.persistentDataPath;
+            if (!Directory.Exists(dir))
+                Directory.CreateDirectory(dir);
+            File.WriteAllText(FreshFlagPath, "1");
+        }
+
+        private static bool ConsumeFreshPlayRequest()
+        {
+            if (!File.Exists(FreshFlagPath))
+                return false;
+
+            try
+            {
+                File.Delete(FreshFlagPath);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private static void BackupEditorFile()
+        {
+            try
+            {
+                string path = Path.Combine(Application.persistentDataPath, SaveSchema.DocumentKey + ".json");
+                if (!File.Exists(path))
+                    return;
+                File.Copy(path, BackupPath, true);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[LocalSaveStore] Could not back up playtest: " + ex.Message);
+            }
+        }
+#endif
+
         public static SaveGameDocument Load()
         {
+#if UNITY_EDITOR
+            if (ConsumeFreshPlayRequest())
+            {
+                BackupEditorFile();
+                SaveGameDocument fresh = SaveGameDocument.CreateDefault();
+                Save(fresh, SaveFlushTrigger.SettingsChanged);
+                SaveProgressGate.ApplyBoot(fresh, false);
+                return fresh;
+            }
+#endif
             string json = TryReadFile();
             if (string.IsNullOrEmpty(json))
                 json = PlayerPrefs.GetString(StorageKey(), string.Empty);

@@ -100,28 +100,28 @@ namespace DeckRogue.Core.Meta
 
             if (id == FilterId)
                 return Locale.Pick(
-                    "Sweep the filter across a phrase: +4.",
-                    "Веди фильтр через фразу: +4.");
+                    "Filter into phrase +4. The floor sways.",
+                    "Фильтр в фразу +4. Зал качается.");
 
             if (id == StemsId)
                 return Locale.Pick(
-                    "Stem punch +3. Line lift +3.",
-                    "Возврат полосы +3. Подъём линии +3.");
+                    "Stem return / line lift +3. In-step dancing.",
+                    "Возврат полосы / линии +3. Зал шагает.");
 
             if (id == LoopId)
                 return Locale.Pick(
-                    "A short loop landing on the beat: +2.",
-                    "Короткая петля в долю: +2.");
+                    "Loop 1/2/4 bars +2. The floor crouches.",
+                    "Петли 1/2/4 такта +2. Зал приседает.");
 
             if (id == CueId)
                 return Locale.Pick(
-                    "Honored cue +3. Prepped clean +2.",
-                    "Взятый кью +3. Чистый с подготовкой +2.");
+                    "Cue request +3. Prepared pass +2. Hands answer.",
+                    "Кью по запросу +3. Переход с кью +2. Руки волной.");
 
             if (id == HardCutId)
                 return Locale.Pick(
-                    "A cut on the phrase is a clean pass: +8.",
-                    "Рез в фразу \u2014 чистый переход: +8.");
+                    "Phrase cut +8. All controls. Hands up.",
+                    "Рез в фразу +8. Полный пульт. Руки вверх.");
 
             return "";
         }

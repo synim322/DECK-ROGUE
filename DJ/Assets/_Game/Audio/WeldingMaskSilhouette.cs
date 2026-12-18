@@ -85,6 +85,10 @@ namespace DeckRogue.Audio
             if (nod)
                 headY -= Nod;
             DrawHead(pixels, width, height, originX + glance, headY, visorDown);
+            Color32 brass = new Color32(184, 135, 84, 255);
+            Fill(pixels, width, height, originX - 3, footY + 8, 7, 13, new Color32(83, 55, 59, 255));
+            Fill(pixels, width, height, originX - 3, footY + 19, 7, 1, brass);
+            Fill(pixels, width, height, originX + glance - 3, headY + 3, 1, 2, brass);
         }
 
         private static void DrawBody(Color32[] pixels, int width, int height, int ox, int foot)

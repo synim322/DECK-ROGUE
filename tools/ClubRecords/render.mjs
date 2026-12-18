@@ -26,6 +26,64 @@ const scores = [
   ['phase_fault','wire','038ad','0...2..0..4..02.','7..2..4..1..0.4.','00010040',.03],
   ['mirror_shunt','prism','0368ac','0..4..0..2..4..0','047.2.7.4.1.7.42','03540054',.09],
 ];
+const shelfIds = new Set(scores.map(([id]) => id));
+// Each phrase has a lead sheet of its own. Drum machines can be shared across
+// records so the kick and snare still glue a transition together.
+const machines = {
+  break: ['038a','0..0..4...0.2..4','00050340',.09],
+  jack:  ['048c','.0.0..4..0..2.0.','00350040',.04],
+  dub:   ['068b','0.....4..0....2.','00530043',.13],
+  stomp: ['048bc','..00..0...4..20.','00020040',.02],
+  skip:  ['039c','0....4.2..0...4.','00340350',.15],
+};
+const leadSheets = [
+  ['neon_pulse','break','wire','0..4.7..5.4..2..'],
+  ['bass_reactor','stomp','acid','0.0..2.3..4.20..'],
+  ['afterhours','dub','keys','..4....2..1...0.'],
+  ['city_static','skip','radio','7..6..4.2...1.4.'],
+  ['dusk_pad','dub','dub','..2...4....3..1.'],
+  ['velvet_room','skip','keys','..0..2....4..3..'],
+  ['strobe_grid','jack','steel','0.4.0..7..4.2.1.'],
+  ['yellow_siren','stomp','alarm','7...6.4...7.6.1.'],
+  ['pier_salt','break','glass','..2..4.5....4..0'],
+  ['tide_click','skip','tom','0...2..1..4.1...'],
+  ['throne_hum','stomp','motor','0....0.3..2....4'],
+  ['crown_loop','jack','anvil','0.4..2..7..4..2.'],
+  ['prism_pane','skip','prism','4..7..6....2.4..'],
+  ['choir_dust','dub','choir','..2....5..4....1'],
+  ['ledger_tick','break','tom','0..2..1.0...4..2'],
+  ['favor_bass','jack','acid','0..0.2..4.2...1.'],
+  ['sky_cable','break','radio','2...4..7..6..4..'],
+  ['wind_hat','skip','glass','..7..5..4....2.1'],
+  ['festival_grid','jack','wire','0..2.4..7.5..4.2'],
+  ['city_choir','dub','choir','0....2..4....3..'],
+  ['lounge_key','skip','keys','..2...1..4....0.'],
+  ['district_hat','break','steel','..0.4...2..0...1'],
+  ['siren_sub','stomp','alarm','0...7.6....4.2..'],
+  ['pier_roll','break','tom','0..1.2..4...2.0.'],
+  ['chrome_wake','jack','glass','4..2.1..0..4...7'],
+  ['nave_pad','dub','choir','4....2....0...1.'],
+  ['market_click','skip','bell','..4.2...1..0.2..'],
+  ['roof_hum','dub','motor','0.....4.3....2..'],
+  ['exchange_acid','jack','acid','0.2.3..4.2..1.04'],
+  ['relay_dub','dub','dub','..0....2.....4.1'],
+  ['velvet_hush','skip','dub','4....3...2....0.'],
+  ['hardline_yellow','stomp','alarm','7.7..6..4..2.1..'],
+  ['salt_chrome','break','steel','2..4...7.6..4.1.'],
+  ['prism_choir','dub','choir','..7...4...2.3...'],
+  ['night_ledger','skip','radio','4..2.0...1..4..2'],
+  ['skywire','break','wire','0.2..4..6.7...4.'],
+  ['static_crown','stomp','anvil','0..7..4..2.0.1..'],
+  ['festival_anthem','jack','choir','0..2..4.7...5.4.'],
+  ['amber_bloom','dub','keys','0....2.4..5...3.'],
+  ['void_static','stomp','radio','0....1..4.3....0'],
+  ['glass_rain','skip','glass','7.6..4...2.4..1.'],
+  ['redline_siren','break','alarm','0.7..6.4..1.2.0.'],
+];
+for (const [id, machine, voice, hook] of leadSheets) {
+  const [kicks,bass,roots,swing] = machines[machine];
+  scores.push([id,voice,kicks,bass,hook,roots,swing]);
+}
 const dir = fileURLToPath(new URL('../../DJ/Assets/_Game/Audio/Resources/TestLoops/', import.meta.url));
 const rate = 48000, frames = rate * 16, step = rate / 8, tau = Math.PI * 2;
 const scale = [0,2,3,5,7,8,10];
@@ -60,16 +118,30 @@ function render([id,voice,kicks,bass,hook,roots,swing],index) {
   }
   const metal=['steel','anvil','bell','glass','radio','prism'].includes(voice);
   const chord=['keys','dub'].includes(voice);
+  const dropBar = [4,5,4,6][index%4];
   for(let bar=0;bar<8;bar++) for(let s=0;s<16;s++) {
     const at=(16*bar+s)*step, groove=at+(s%2)*swing*step, root=Number(roots[bar]);
-    const pickup=bar%4===3 && s>=14, stripped=bar===6 && s<8;
-    if(kicks.includes(s.toString(16)) && !(bar===7 && s===12)) {
+    const build = bar===dropBar-1, drop = bar===dropBar;
+    const pickup=bar%4===3 && s>=14, stripped=build && s>=4;
+    if(build && s>=8 && s<15 && (s%2===0 || s>=12)) {
+      hit(perc,at,.09,.16+.035*(s-8),t=>exp(-37*t)*(noise()+sin(tau*(185+13*s)*t)));
+    }
+    if(build && s===15) continue;
+    if(kicks.includes(s.toString(16)) && !stripped && !(bar===7 && s===12)) {
       const f=45+(index%6)*2;
       hit(low,at,.35,1,t=>Math.tanh(1.65*sin(tau*(f*t+2.8*(1-exp(-t*55)))))*exp(-t*(11+index%4)));
     }
     if(bass[s]!=='.' && !stripped) {
       const f=hz(root+Number(bass[s]),55);
-      hit(low,groove,.22,.64,t=>exp(-t*16)*(sin(tau*f*t)+.22*sin(2*tau*f*t)+.09*sin(3*tau*f*t)));
+      hit(low,groove,.24,drop?.9:.7,t=>{
+        const p=tau*f*t;
+        const bite=exp(-19*t)*(drop?2.8:1.55);
+        return exp(-t*13)*Math.tanh(1.35*sin(p)+.48*sin(2*p+bite*sin(p))+.28*sin(3.008*p));
+      });
+    }
+    if(drop && s===0) {
+      hit(low,at,.42,.76,t=>sin(tau*(49*t+2.6*(1-exp(-38*t))))*exp(-9*t));
+      hit(perc,at,.53,.42,t=>(noise()+.4*sin(5100*t)*sin(7800*t))*exp(-9*t));
     }
     if(s===4 || s===12 || (pickup && s===15)) {
       let last=0;
@@ -89,12 +161,22 @@ function render([id,voice,kicks,bass,hook,roots,swing],index) {
       hit(perc,groove,.14,.32,t=>sin(tau*(350+17*(index%8))*t+2.7*sin(2013*t)*exp(-40*t))*exp(-34*t));
     }
     if(hook[s]==='.' || (stripped && s%4===1)) continue;
-    const degree=root+Number(hook[s])+(pickup && bar===7?7:0);
+    // Alternate the tail of the motif with a descending answer. On the
+    // impact, double the first phrase an octave up through a clipped FM lead.
+    const note=Number(hook[s]);
+    const degree=root+((bar%2 && s>=8)?7-note:note)+(pickup && bar===7?7:0);
     const f=hz(degree,voice==='motor'||voice==='tom'?110:220);
+    if((drop || bar===dropBar+1) && s<12) {
+      hit(music,groove,.28,.62,t=>{
+        const p=tau*2*f*t;
+        return exp(-12*t)*Math.tanh(1.7*sin(p+2.8*exp(-17*t)*sin(p*(1+index%3))));
+      });
+    }
     const decay=chord?4.4:voice==='acid'?14:metal?8:11;
     const amp=.7+.3*((s+bar+index)%3===0);
     hit(music,groove,chord?.9:.55,amp,t=>{
       const p=tau*f*t, env=exp(-decay*t), mod=exp(-17*t);
+      if(voice==='choir') return env*(1-exp(-36*t))*(sin(p)+.5*sin(2.006*p)+.31*sin(3*p+1.6*sin(25*t)));
       if(chord) return env*(1-exp(-t*(voice==='keys'?140:33)))*(
         sin(p)+.67*sin(tau*hz(degree+2,220)*t)+.45*sin(tau*hz(degree+4,220)*t)+.16*sin(2.003*p));
       if(voice==='acid') return env*(sin(p)+.55*mod*sin(2*p)+.4*sin(3*p+3*mod)+.28*mod*sin(5*p));
@@ -110,6 +192,14 @@ function render([id,voice,kicks,bass,hook,roots,swing],index) {
   // Circular tempo delay keeps the last phrase's repeats alive at the loop point.
   const dry=music.slice();
   for(let i=0;i<frames;i++) music[i]+= .28*dry[(i+frames-3*step)%frames]+.12*dry[(i+frames-6*step)%frames];
+  // Duck effect tails into the breath before the downbeat. Use a short
+  // envelope on both sides of the loop seam, including wrapped delay taps.
+  const impact=dropBar*16*step;
+  for(let i=0;i<frames;i++) {
+    const edge=Math.min(1,i/96,(frames-1-i)/576);
+    const breath=i>=impact-step && i<impact ? Math.max(0,1-(i-impact+step)/480) : 1;
+    low[i]*=edge*breath; perc[i]*=edge*breath; music[i]*=edge*breath;
+  }
   for(const [stem,target] of [[low,.49],[perc,.16],[music,.30]]) {
     let peak=0; for(const v of stem) peak=Math.max(peak,Math.abs(v));
     for(let i=0;i<frames;i++) stem[i]*=target/peak;
@@ -127,6 +217,7 @@ function render([id,voice,kicks,bass,hook,roots,swing],index) {
     if(!fs.existsSync(path.join(dir,name+'.meta'))) fs.writeFileSync(path.join(dir,name+'.meta'),meta.replace(/guid: \w+/,'guid: '+guid));
   }
   for(let i=0;i<frames;i++) mix[i]*=gain;
+  if(!shelfIds.has(id)) return;
   const master = wav(mix);
   fs.writeFileSync(path.join(masters,id+'.wav'),master);
   const shelf = path.join(editorShelf,rewardIds.has(id) ? 'Rewards' : 'Club');
@@ -134,7 +225,7 @@ function render([id,voice,kicks,bass,hook,roots,swing],index) {
   const title=id.split('_').map(word=>word[0].toUpperCase()+word.slice(1)).join(' ');
   fs.writeFileSync(path.join(shelf,title+'.wav'),master);
   // Two bars from each record for the listening reel.
-  const excerpt=mix.slice(2*rate,6*rate);
+  const excerpt=mix.slice(impact-2*rate,impact+2*rate);
   for(let i=0;i<excerpt.length;i++) excerpt[i]*=Math.min(1,i/240,(excerpt.length-1-i)/480);
   preview.push(excerpt);
 }

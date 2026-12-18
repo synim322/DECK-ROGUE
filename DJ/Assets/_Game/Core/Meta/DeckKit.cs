@@ -42,7 +42,7 @@ namespace DeckRogue.Core.Meta
         }
 
         /// <summary>
-        /// OR of <see cref="For"/> for each owned id. Null and empty own nothing.
+        /// Combines owned layers. A final console includes every layer, including in older saves.
         /// Starter, the leash, and unknown ids add no knobs.
         /// </summary>
         public static DeckKit Stacked(System.Collections.Generic.IEnumerable<string> ownedDeckIds)
@@ -54,7 +54,8 @@ namespace DeckRogue.Core.Meta
             foreach (string id in ownedDeckIds)
                 kit = Union(kit, For(id));
 
-            return kit;
+            // Earlier saves could buy the final console before its prerequisite layers.
+            return kit.HardCut ? new DeckKit(true, true, true, true, true) : kit;
         }
 
         /// <summary>OR of the five knobs. A flag set on either kit stays set.</summary>

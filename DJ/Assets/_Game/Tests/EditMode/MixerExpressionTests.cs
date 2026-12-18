@@ -81,6 +81,33 @@ namespace DeckRogue.Core.Tests
         }
 
         [Test]
+        public void AudibleLoopWrap_PaysWithoutRestart_AndCannotFarmRepeats()
+        {
+            SetJudge judge = Judge();
+            Feed(judge, Mix(0d));
+            Feed(judge, Mix(1d, loopBarsA: 1));
+            Assert.AreEqual(1, Feed(judge, Mix(2d, loopBarsA: 1, wrapped: true)));
+            Assert.AreEqual(ScoreKind.LoopSnap, _changes[0].Kind);
+            Assert.AreEqual(2d, _changes[0].HypeDelta);
+            Assert.AreEqual(0, Feed(judge, Mix(4d, loopBarsA: 1, wrapped: true)));
+            MixSnapshot roundTrip = MixerExpressionSnapshot.FromMix(Mix(6d, wrapped: true)).ToMix();
+            Assert.IsTrue(roundTrip.LoopWrappedA);
+            Assert.IsFalse(roundTrip.QuantizedStartA);
+        }
+
+        [Test]
+        public void SilentLoop_DoesNotPay()
+        {
+            var time = new ManualTimeProvider();
+            var clock = new MusicClock(time, 120d, 0d, 0d);
+            var detector = new MixerExpressionDetector();
+            detector.Collect(Mix(0d), clock.GetPosition(0d), 16d, _events, 0);
+            detector.Collect(Mix(1d, loopBarsA: 1, gainA: 0d), clock.GetPosition(1d), 16d, _events, 0);
+            Assert.AreEqual(0, detector.Collect(Mix(2d, loopBarsA: 1, wrapped: true, gainA: 0d),
+                clock.GetPosition(2d), 16d, _events, 0));
+        }
+
+        [Test]
         public void CrowdMotionImpulse_Api_NoneNodBouncePeak()
         {
             Assert.AreEqual(0, (int)CrowdMotionImpulse.None);
@@ -132,14 +159,16 @@ namespace DeckRogue.Core.Tests
             double percA = 1d,
             double musicA = 1d,
             int loopBarsA = MixSnapshot.DefaultLoopBars,
-            bool startA = false)
+            bool startA = false,
+            bool wrapped = false,
+            double gainA = 1d)
         {
             return new MixSnapshot(
                 time,
                 false,
                 true,
                 false,
-                1d,
+                gainA,
                 0d,
                 lowA,
                 0d,
@@ -157,7 +186,8 @@ namespace DeckRogue.Core.Tests
                 startA,
                 false,
                 1d,
-                1d);
+                1d,
+                wrapped);
         }
     }
 }

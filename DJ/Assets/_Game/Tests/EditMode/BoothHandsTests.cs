@@ -77,10 +77,10 @@ namespace DeckRogue.Core.Tests
             string[] hardOnly = new string[] { DeckCatalog.HardCutId };
             DeckKit hard = DeckKit.Stacked(hardOnly);
             Assert.IsTrue(BoothHands.OwnsKnob(hard, BoothHands.HardCutKnob));
-            Assert.IsFalse(BoothHands.OwnsKnob(hard, BoothHands.FilterKnob));
-            Assert.IsFalse(BoothHands.OwnsKnob(hard, BoothHands.StemsKnob));
-            Assert.IsFalse(BoothHands.OwnsKnob(hard, BoothHands.LoopKnob));
-            Assert.IsFalse(BoothHands.OwnsKnob(hard, BoothHands.CueKnob));
+            Assert.IsTrue(BoothHands.OwnsKnob(hard, BoothHands.FilterKnob));
+            Assert.IsTrue(BoothHands.OwnsKnob(hard, BoothHands.StemsKnob));
+            Assert.IsTrue(BoothHands.OwnsKnob(hard, BoothHands.LoopKnob));
+            Assert.IsTrue(BoothHands.OwnsKnob(hard, BoothHands.CueKnob));
 
             DeckKit empty = default(DeckKit);
             Assert.IsFalse(BoothHands.OwnsKnob(empty, BoothHands.FilterKnob));

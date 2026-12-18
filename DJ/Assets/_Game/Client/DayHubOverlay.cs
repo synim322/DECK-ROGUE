@@ -11,7 +11,7 @@ using UnityEngine.UI;
 namespace DeckRogue.Client
 {
     /// <summary>
-    /// Day street over the night menu. Walk to the shop, the booth door, or the alley.
+    /// Afternoon street over the night menu. Walk to the shop, the booth door, or the alley.
     /// Same <see cref="SaveGameDocument"/> as the booth. No second scene.
     /// </summary>
     public static class DayHubOverlay
@@ -236,7 +236,7 @@ namespace DeckRogue.Client
                 Locale.Pick("Shop", "Магазин"),
                 22,
                 TextAnchor.MiddleCenter,
-                DayLightPalette.Ink,
+                DayLightPalette.Paper,
                 new Vector2(0.04f, 0.78f),
                 new Vector2(0.28f, 0.88f));
             ShellUi.UseWeight(shopSign, FontStyle.Bold);
@@ -289,13 +289,14 @@ namespace DeckRogue.Client
             RectTransform figure = HubCastArt.BuildPlayer(root);
             BuildChrome(root, doc, Locale.Pick("Street", "Улица"), true);
 
+            ShellUi.Panel(root, "ToMenuRim", DayLightPalette.BoothGlow, new Vector2(0.02f, 0.02f), new Vector2(0.14f, 0.11f), false);
             Button menu = ShellUi.Button(
                 root,
                 "ToMenu",
                 Locale.Pick("Menu", "В меню"),
                 20,
-                new Vector2(0.02f, 0.02f),
-                new Vector2(0.14f, 0.11f),
+                new Vector2(0.026f, 0.028f),
+                new Vector2(0.134f, 0.102f),
                 DayLightPalette.Plate,
                 DayLightPalette.Paper,
                 Close);
@@ -321,8 +322,8 @@ namespace DeckRogue.Client
         private static void BuildShop(Transform sheet, SaveGameDocument doc, bool between = false)
         {
             var profile = new MetaProfile(doc);
-            Transform root = BuildFrame(sheet, "Room", DayLightPalette.Concrete);
-            HubShopDressing.Paint(root);
+            Transform root = BuildFrame(sheet, "Room", DayLightPalette.LeafDark);
+            ShellUi.Scenery(root, "RecordShop", new Color(0.78f, 0.74f, 0.78f));
             BuildChrome(root, doc, Locale.Pick("Gear", "Железо"), false);
 
             BuildDeckCard(
@@ -429,41 +430,65 @@ namespace DeckRogue.Client
                 : (takeArrival ? standing : "");
             bool hasGuide = guide.Length > 0;
 
-            float headerBottom = hasGuide ? 0.945f : 0.905f;
+            const float headerBottom = 0.905f;
+            float titleRight = hasGuide ? 0.18f : 0.36f;
+            ShellUi.Panel(
+                root,
+                "TitleChip",
+                DayLightPalette.Plate,
+                new Vector2(0.03f, headerBottom),
+                new Vector2(titleRight, 0.985f),
+                false);
             Text header = ShellUi.Label(
                 root,
                 "Header",
                 title,
                 30,
                 TextAnchor.MiddleLeft,
-                DayLightPalette.Ink,
+                DayLightPalette.Paper,
                 new Vector2(0.04f, headerBottom),
-                new Vector2(0.68f, 0.98f));
+                new Vector2(titleRight - 0.01f, 0.98f));
             ShellUi.UseWeight(header, FontStyle.Bold);
 
+            float coinLeft = hasGuide ? 0.80f : 0.74f;
+            ShellUi.Panel(
+                root,
+                "CoinChip",
+                DayLightPalette.Plate,
+                new Vector2(coinLeft, headerBottom),
+                new Vector2(0.98f, 0.985f),
+                false);
+            Disc(root, "CoinDisc", DayLightPalette.Coin, coinLeft + 0.028f, (headerBottom + 0.985f) * 0.5f, 14f);
             Text coins = ShellUi.Label(
                 root,
                 "Coins",
                 doc.MetaCoins.ToString(CultureInfo.InvariantCulture),
                 40,
                 TextAnchor.MiddleRight,
-                DayLightPalette.Copper,
-                new Vector2(0.68f, hasGuide ? 0.945f : 0.90f),
-                new Vector2(0.96f, 0.98f));
+                DayLightPalette.Coin,
+                new Vector2(coinLeft + 0.054f, headerBottom),
+                new Vector2(0.97f, 0.98f));
             ShellUi.UseWeight(coins, FontStyle.Bold);
 
             if (!hasGuide)
                 return;
 
+            ShellUi.Panel(
+                root,
+                "ArrivalWell",
+                DayLightPalette.Plate,
+                new Vector2(0.19f, headerBottom),
+                new Vector2(0.79f, 0.985f),
+                false);
             Text arrivalLabel = ShellUi.Label(
                 root,
                 "Arrival",
                 guide,
                 22,
                 TextAnchor.MiddleLeft,
-                DayLightPalette.Ink,
-                new Vector2(0.04f, 0.895f),
-                new Vector2(0.96f, 0.94f));
+                DayLightPalette.Paper,
+                new Vector2(0.20f, headerBottom),
+                new Vector2(0.78f, 0.985f));
             ShellUi.UseWeight(arrivalLabel, FontStyle.Bold);
         }
 
@@ -476,13 +501,16 @@ namespace DeckRogue.Client
             Vector2 anchorMin,
             Vector2 anchorMax)
         {
+            ShellUi.Panel(parent, name + "Rim", DayLightPalette.BoothGlow, anchorMin, anchorMax, false);
+            var innerMin = new Vector2(anchorMin.x + 0.004f, anchorMin.y + 0.008f);
+            var innerMax = new Vector2(anchorMax.x - 0.004f, anchorMax.y - 0.008f);
             Button button = ShellUi.Button(
                 parent,
                 name,
                 caption,
                 24,
-                anchorMin,
-                anchorMax,
+                innerMin,
+                innerMax,
                 DayLightPalette.Plate,
                 DayLightPalette.Paper,
                 Noop);
@@ -510,7 +538,9 @@ namespace DeckRogue.Client
             SaveGameDocument doc,
             string id)
         {
-            RectTransform face = Frame(parent, name, anchorMin, anchorMax, DayLightPalette.Plate, false);
+            bool onBooth = string.Equals(doc.EquippedDeckId, id, System.StringComparison.Ordinal);
+            Color rim = onBooth ? DayLightPalette.BoothGlow : DayLightPalette.Ink;
+            RectTransform face = Frame(parent, name, anchorMin, anchorMax, DayLightPalette.Plate, false, rim);
             bool bare = string.IsNullOrEmpty(blurb) && !showPrice;
             if (bare)
             {
@@ -532,10 +562,10 @@ namespace DeckRogue.Client
                     "Name",
                     title,
                     26,
-                    TextAnchor.MiddleCenter,
+                    TextAnchor.MiddleLeft,
                     DayLightPalette.Paper,
-                    new Vector2(0.06f, 0.82f),
-                    new Vector2(0.94f, 0.96f));
+                    new Vector2(0.06f, 0.70f),
+                    new Vector2(showPrice ? 0.72f : 0.94f, 0.97f));
                 ShellUi.UseWeight(nameLabel, FontStyle.Bold);
                 if (!string.IsNullOrEmpty(blurb))
                 {
@@ -543,11 +573,11 @@ namespace DeckRogue.Client
                         face,
                         "Blurb",
                         blurb,
-                        15,
-                        TextAnchor.MiddleCenter,
-                        DayLightPalette.Sky,
-                        new Vector2(0.06f, 0.50f),
-                        new Vector2(0.94f, 0.80f));
+                        18,
+                        TextAnchor.MiddleLeft,
+                        DayLightPalette.Paper,
+                        new Vector2(0.06f, 0.30f),
+                        new Vector2(0.94f, 0.69f));
                 }
 
                 if (showPrice)
@@ -557,10 +587,10 @@ namespace DeckRogue.Client
                         "Price",
                         price.ToString(CultureInfo.InvariantCulture),
                         22,
-                        TextAnchor.MiddleCenter,
-                        DayLightPalette.Copper,
-                        new Vector2(0.06f, 0.30f),
-                        new Vector2(0.94f, 0.48f));
+                        TextAnchor.MiddleRight,
+                        DayLightPalette.Coin,
+                        new Vector2(0.74f, 0.70f),
+                        new Vector2(0.94f, 0.97f));
                 }
             }
 
@@ -585,10 +615,16 @@ namespace DeckRogue.Client
                 return;
             }
 
+            if (!profile.HasPurchasePrerequisites(id))
+            {
+                ShellUi.Label(parent, "State", Locale.Pick("Install the other decks first", "Сначала собери остальные пульты"), 18, TextAnchor.MiddleCenter, DayLightPalette.Sun, min, max);
+                return;
+            }
+
             int price;
             if (!DeckCatalog.TryGetPrice(id, out price) || doc.MetaCoins < price)
             {
-                ShellUi.Label(parent, "State", Locale.Pick("Short", "Мало"), 22, TextAnchor.MiddleCenter, DayLightPalette.Sky, min, max);
+                ShellUi.Label(parent, "State", Locale.Pick("Short", "Мало"), 22, TextAnchor.MiddleCenter, DayLightPalette.Sun, min, max);
                 return;
             }
 
@@ -600,7 +636,7 @@ namespace DeckRogue.Client
                 22,
                 min,
                 max,
-                DayLightPalette.Copper,
+                DayLightPalette.BoothGlow,
                 DayLightPalette.Ink,
                 () => Buy(buyId));
         }
@@ -631,7 +667,7 @@ namespace DeckRogue.Client
             ShellUi.Panel(
                 face,
                 "Strip",
-                DayLightPalette.Copper,
+                DayLightPalette.BoothGlow,
                 new Vector2(0.38f, y0),
                 new Vector2(0.58f, y1));
 
@@ -641,7 +677,7 @@ namespace DeckRogue.Client
                 DeckCatalog.SpareLeashPrice.ToString(CultureInfo.InvariantCulture),
                 24,
                 TextAnchor.MiddleCenter,
-                DayLightPalette.Copper,
+                DayLightPalette.Coin,
                 new Vector2(0.60f, 0.12f),
                 new Vector2(0.74f, 0.88f));
 
@@ -655,7 +691,7 @@ namespace DeckRogue.Client
 
             if (doc.MetaCoins < DeckCatalog.SpareLeashPrice)
             {
-                ShellUi.Label(face, "State", Locale.Pick("Short", "Мало"), 22, TextAnchor.MiddleCenter, DayLightPalette.Sky, min, max);
+                ShellUi.Label(face, "State", Locale.Pick("Short", "Мало"), 22, TextAnchor.MiddleCenter, DayLightPalette.Sun, min, max);
                 return;
             }
 
@@ -666,7 +702,7 @@ namespace DeckRogue.Client
                 22,
                 min,
                 max,
-                DayLightPalette.Copper,
+                DayLightPalette.BoothGlow,
                 DayLightPalette.Ink,
                 () => Buy(DeckCatalog.SpareLeashId));
         }
@@ -680,7 +716,7 @@ namespace DeckRogue.Client
             UnityEngine.Events.UnityAction onClick,
             int fontSize = 26)
         {
-            RectTransform face = Frame(parent, name, anchorMin, anchorMax, DayLightPalette.Plate, false);
+            RectTransform face = Frame(parent, name, anchorMin, anchorMax, DayLightPalette.Plate, false, DayLightPalette.BoothGlow);
             Button button = ShellUi.Button(
                 face,
                 "Hit",
@@ -688,8 +724,8 @@ namespace DeckRogue.Client
                 fontSize,
                 Vector2.zero,
                 Vector2.one,
-                DayLightPalette.Copper,
-                DayLightPalette.Ink,
+                DayLightPalette.Plate,
+                DayLightPalette.Paper,
                 onClick);
             button.navigation = new Navigation { mode = Navigation.Mode.None };
         }
@@ -702,11 +738,38 @@ namespace DeckRogue.Client
             Color fill,
             bool block)
         {
-            Image border = ShellUi.Panel(parent, name, DayLightPalette.Ink, anchorMin, anchorMax, block);
-            Image face = ShellUi.Panel(border.transform, "Face", fill, Vector2.zero, Vector2.one, false);
+            return Frame(parent, name, anchorMin, anchorMax, fill, block, DayLightPalette.Ink);
+        }
+
+        private static RectTransform Frame(
+            Transform parent,
+            string name,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Color fill,
+            bool block,
+            Color border)
+        {
+            Image edge = ShellUi.Panel(parent, name, border, anchorMin, anchorMax, block);
+            Image face = ShellUi.Panel(edge.transform, "Face", fill, Vector2.zero, Vector2.one, false);
             face.rectTransform.offsetMin = new Vector2(2f, 2f);
             face.rectTransform.offsetMax = new Vector2(-2f, -2f);
             return face.rectTransform;
+        }
+
+        private static void Disc(Transform parent, string name, Color color, float cx, float cy, float radiusPx)
+        {
+            float rx = radiusPx / 1920f;
+            float ry = radiusPx / 1080f;
+            float[] span = { 0.42f, 0.72f, 0.92f, 1f, 0.92f, 0.72f, 0.42f };
+            int rows = span.Length;
+            for (int i = 0; i < rows; i++)
+            {
+                float y0 = cy - ry + (2f * ry) * i / rows;
+                float y1 = cy - ry + (2f * ry) * (i + 1) / rows + 0.0006f;
+                float rowRx = rx * span[i];
+                ShellUi.Panel(parent, name + i, color, new Vector2(cx - rowRx, y0), new Vector2(cx + rowRx, y1), false);
+            }
         }
 
         private static void Buy(string id)
@@ -953,14 +1016,18 @@ namespace DeckRogue.Client
         }
     }
 
+    /// <summary>
+    /// Afternoon roles for the leftover hub glyph. Field names stay.
+    /// Soot is the tan coat so the dog does not turn into an ink blot.
+    /// </summary>
     internal static class DayHubPalette
     {
-        public static readonly Color Day = Hex("E4D5C0");
-        public static readonly Color Concrete = Hex("7E7268");
-        public static readonly Color Soot = Hex("2C2622");
-        public static readonly Color Plate = Hex("3E3A4A");
-        public static readonly Color Cream = Hex("F7F4EA");
-        public static readonly Color Copper = Hex("C46A3A");
+        public static readonly Color Day = Hex("8CDBFC");
+        public static readonly Color Concrete = Hex("E8A878");
+        public static readonly Color Soot = Hex("E8A86A");
+        public static readonly Color Plate = Hex("2C2044");
+        public static readonly Color Cream = Hex("F6F1E6");
+        public static readonly Color Copper = Hex("F5C04A");
 
         private static Color Hex(string hex)
         {
@@ -970,7 +1037,7 @@ namespace DeckRogue.Client
         }
     }
 
-    /// <summary>Four soot rectangles. No eyes. Hub door and alley share this glyph.</summary>
+    /// <summary>Four tan rectangles. No eyes. Hub door and alley share this glyph.</summary>
     internal static class HubDog
     {
         public static RectTransform Build(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax)

@@ -10,7 +10,7 @@ using UnityEngine.UI;
 namespace DeckRogue.Client
 {
     /// <summary>
-    /// Thirty-second three-lane alley on the day hub. The DJ and the dog each hold a lane.
+    /// Thirty-second three-lane walk on the afternoon hub. The DJ and the dog each hold a lane.
     /// Coins land only when the run clears. A crash pays nothing.
     /// </summary>
     public static class AlleyWalkOverlay
@@ -62,14 +62,12 @@ namespace DeckRogue.Client
             day.rectTransform.offsetMax = new Vector2(-InkPx, -InkPx);
             Transform face = day.transform;
 
-            ShellUi.Panel(face, "WallL", DayLightPalette.Concrete, new Vector2(0f, FieldBottom), new Vector2(FieldLeft, FieldTop));
-            ShellUi.Panel(face, "WallR", DayLightPalette.Concrete, new Vector2(FieldRight, FieldBottom), new Vector2(1f, FieldTop));
-            ShellUi.Panel(
-                face,
-                "LaneBed",
-                DayLightPalette.LaneLine,
-                new Vector2(FieldLeft, FieldBottom),
-                new Vector2(FieldRight, FieldTop));
+            ShellUi.Panel(face, "TopBar", DayLightPalette.Plate, new Vector2(0f, 0.80f), Vector2.one, false);
+            ShellUi.Panel(face, "BottomBar", DayLightPalette.Plate, Vector2.zero, new Vector2(1f, 0.18f), false);
+
+            var street = ShellUi.Scenery(face, "DayAlley", Color.white);
+            street.rectTransform.anchorMin = new Vector2(0f, FieldBottom);
+            street.rectTransform.anchorMax = new Vector2(1f, FieldTop);
             int laneCount = WalkRun.LaneCount;
             for (int i = 0; i < laneCount; i++)
             {
@@ -79,10 +77,12 @@ namespace DeckRogue.Client
                 ShellUi.Panel(
                     face,
                     "Lane" + i.ToString(CultureInfo.InvariantCulture),
-                    DayLightPalette.Lane,
+                    new Color(0.10f, 0.09f, 0.18f, 0.58f),
                     new Vector2(x0, FieldBottom),
                     new Vector2(x1, FieldTop));
             }
+
+
 
             Image hazardRoot = ShellUi.Panel(face, "Hazards", new Color(0f, 0f, 0f, 0f), Vector2.zero, Vector2.one);
             string markWords = Locale.Pick("DJ", "ДИ") + Locale.Pick("DOG", "ПЁС");
@@ -91,6 +91,7 @@ namespace DeckRogue.Client
             for (int i = 0; i < slots.Length; i++)
                 slots[i] = BuildHazard(hazardRoot.transform, i);
 
+            Image[] leashBeads = BuildLeash(face);
             RectTransform dj = BuildDj(face);
             RectTransform dog = BuildDog(face);
 
@@ -100,7 +101,7 @@ namespace DeckRogue.Client
                 "0:30",
                 56,
                 TextAnchor.MiddleCenter,
-                DayLightPalette.Copper,
+                DayLightPalette.Paper,
                 new Vector2(0.32f, 0.895f),
                 new Vector2(0.68f, 0.985f));
             ShellUi.UseWeight(clock, FontStyle.Bold);
@@ -114,7 +115,9 @@ namespace DeckRogue.Client
             Image track = ShellUi.Panel(trackInk.transform, "Paper", DayLightPalette.Paper, Vector2.zero, Vector2.one);
             track.rectTransform.offsetMin = new Vector2(InkPx, InkPx);
             track.rectTransform.offsetMax = new Vector2(-InkPx, -InkPx);
-            Image fill = ShellUi.Panel(track.transform, "Fill", DayLightPalette.Copper, Vector2.zero, new Vector2(0f, 1f));
+            Image fill = ShellUi.Panel(track.transform, "Fill", DayLightPalette.BoothGlow, Vector2.zero, new Vector2(0f, 1f));
+            ShellUi.Panel(face, "FlagPole", DayLightPalette.Ink, new Vector2(0.668f, 0.845f), new Vector2(0.674f, 0.90f), false);
+            ShellUi.Panel(face, "Flag", DayLightPalette.Sun, new Vector2(0.674f, 0.872f), new Vector2(0.70f, 0.90f), false);
 
             Text route = ShellUi.Label(
                 face,
@@ -122,7 +125,7 @@ namespace DeckRogue.Client
                 Locale.Pick("Day route ", "Маршрут ") + level.ToString(CultureInfo.InvariantCulture),
                 26,
                 TextAnchor.MiddleLeft,
-                DayLightPalette.Ink,
+                DayLightPalette.Paper,
                 new Vector2(0.03f, 0.895f),
                 new Vector2(0.30f, 0.985f));
             route.rectTransform.offsetMin = new Vector2(10f, 0f);
@@ -130,10 +133,10 @@ namespace DeckRogue.Client
             Image resultInk = ShellUi.Panel(
                 face,
                 "Result",
-                DayLightPalette.Ink,
+                DayLightPalette.BoothGlow,
                 new Vector2(0.22f, 0.66f),
                 new Vector2(0.78f, 0.77f));
-            Image resultCard = ShellUi.Panel(resultInk.transform, "Card", DayLightPalette.Paper, Vector2.zero, Vector2.one);
+            Image resultCard = ShellUi.Panel(resultInk.transform, "Card", DayLightPalette.Plate, Vector2.zero, Vector2.one);
             resultCard.rectTransform.offsetMin = new Vector2(InkPx, InkPx);
             resultCard.rectTransform.offsetMax = new Vector2(-InkPx, -InkPx);
             Text result = ShellUi.Label(
@@ -142,7 +145,7 @@ namespace DeckRogue.Client
                 "",
                 28,
                 TextAnchor.MiddleCenter,
-                DayLightPalette.Ink,
+                DayLightPalette.Paper,
                 Vector2.zero,
                 Vector2.one);
             ShellUi.UseWeight(result, FontStyle.Bold);
@@ -153,15 +156,16 @@ namespace DeckRogue.Client
             Button dogLeft = NudgeButton(face, "DogLeft", Locale.Pick("Dog left", "Пёс влево"), 2, () => ticker.NudgeDog(-1));
             Button dogRight = NudgeButton(face, "DogRight", Locale.Pick("Dog right", "Пёс вправо"), 3, () => ticker.NudgeDog(1));
 
+            ShellUi.Panel(face, "LeaveRim", DayLightPalette.BoothGlow, new Vector2(0.78f, 0.885f), new Vector2(0.97f, 0.975f), false);
             Button leave = ShellUi.Button(
                 face,
                 "Leave",
                 Locale.Pick("Leave", "Уйти"),
                 22,
-                new Vector2(0.78f, 0.885f),
-                new Vector2(0.97f, 0.975f),
-                DayLightPalette.Concrete,
-                DayLightPalette.Ink,
+                new Vector2(0.786f, 0.893f),
+                new Vector2(0.964f, 0.967f),
+                DayLightPalette.Plate,
+                DayLightPalette.Paper,
                 () => ticker.LeaveEarly());
             FreezeNavigation(leave);
 
@@ -172,7 +176,7 @@ namespace DeckRogue.Client
                 22,
                 new Vector2(0.78f, 0.885f),
                 new Vector2(0.97f, 0.975f),
-                DayLightPalette.Copper,
+                DayLightPalette.BoothGlow,
                 DayLightPalette.Ink,
                 () => ticker.Back());
             FreezeNavigation(back);
@@ -193,6 +197,7 @@ namespace DeckRogue.Client
                 dogLeft,
                 dogRight,
                 slots,
+                leashBeads,
                 done);
 
             EventSystem events = EventSystem.current;
@@ -245,15 +250,18 @@ namespace DeckRogue.Client
             Vector2 min;
             Vector2 max;
             ControlSlot(slot, out min, out max);
+            ShellUi.Panel(parent, name + "Rim", DayLightPalette.BoothGlow, min, max, false);
+            var innerMin = new Vector2(min.x + 0.004f, min.y + 0.008f);
+            var innerMax = new Vector2(max.x - 0.004f, max.y - 0.008f);
             Button button = ShellUi.Button(
                 parent,
                 name,
                 caption,
                 22,
-                min,
-                max,
+                innerMin,
+                innerMax,
+                DayLightPalette.Plate,
                 DayLightPalette.Paper,
-                DayLightPalette.Ink,
                 onClick);
             FreezeNavigation(button);
             ShellUi.UseWeight(button.GetComponentInChildren<Text>(), FontStyle.Bold);
@@ -267,6 +275,40 @@ namespace DeckRogue.Client
             Navigation navigation = selectable.navigation;
             navigation.mode = Navigation.Mode.None;
             selectable.navigation = navigation;
+        }
+
+        private static void PaintPeachStreet(Transform face)
+        {
+            // Side walls of the three lanes. The lane math stays in the center.
+            ShellUi.Panel(face, "WinL", DayLightPalette.Glass, new Vector2(0.03f, 0.62f), new Vector2(0.15f, 0.74f), false);
+            ShellUi.Panel(face, "WinLShine", DayLightPalette.GlassShine, new Vector2(0.04f, 0.68f), new Vector2(0.07f, 0.72f), false);
+            ShellUi.Panel(face, "Board", DayLightPalette.Wood, new Vector2(0.035f, 0.48f), new Vector2(0.145f, 0.60f), false);
+            ShellUi.Panel(face, "BoardNote", DayLightPalette.Paper, new Vector2(0.05f, 0.52f), new Vector2(0.13f, 0.57f), false);
+            ShellUi.Panel(face, "Door", DayLightPalette.WoodDark, new Vector2(0.05f, 0.28f), new Vector2(0.13f, 0.46f), false);
+            ShellUi.Panel(face, "BushL", DayLightPalette.Leaf, new Vector2(0.01f, 0.74f), new Vector2(0.16f, 0.79f), false);
+            ShellUi.Panel(face, "Canopy", DayLightPalette.LeafDark, new Vector2(0.00f, 0.70f), new Vector2(0.08f, 0.78f), false);
+
+            ShellUi.Panel(face, "Ac", DayLightPalette.Plate, new Vector2(0.85f, 0.64f), new Vector2(0.97f, 0.74f), false);
+            ShellUi.Panel(face, "AcSlat", DayLightPalette.Shadow, new Vector2(0.86f, 0.66f), new Vector2(0.96f, 0.675f), false);
+            ShellUi.Panel(face, "WinR", DayLightPalette.Glass, new Vector2(0.85f, 0.50f), new Vector2(0.97f, 0.62f), false);
+            ShellUi.Panel(face, "TagA", DayLightPalette.Awning, new Vector2(0.86f, 0.42f), new Vector2(0.90f, 0.46f), false);
+            ShellUi.Panel(face, "TagB", DayLightPalette.BoothGlow, new Vector2(0.91f, 0.40f), new Vector2(0.95f, 0.44f), false);
+            ShellUi.Panel(face, "Crate", DayLightPalette.Wood, new Vector2(0.86f, 0.22f), new Vector2(0.95f, 0.32f), false);
+            ShellUi.Panel(face, "CrateBand", DayLightPalette.WoodDark, new Vector2(0.86f, 0.26f), new Vector2(0.95f, 0.275f), false);
+            ShellUi.Panel(face, "Puddle", DayLightPalette.Puddle, new Vector2(0.84f, 0.205f), new Vector2(0.98f, 0.25f), false);
+            ShellUi.Panel(face, "BushR", DayLightPalette.Leaf, new Vector2(0.84f, 0.74f), new Vector2(0.99f, 0.79f), false);
+
+            // Paw on the dark top bar. The route words stay the locale string.
+            ShellUi.Panel(face, "Paw", DayLightPalette.Samoyed, new Vector2(0.012f, 0.90f), new Vector2(0.028f, 0.95f), false);
+            ShellUi.Panel(face, "PawToe", DayLightPalette.SamoyedShade, new Vector2(0.016f, 0.935f), new Vector2(0.024f, 0.955f), false);
+        }
+
+        private static Image[] BuildLeash(Transform face)
+        {
+            var beads = new Image[6];
+            for (int i = 0; i < beads.Length; i++)
+                beads[i] = ShellUi.Panel(face, "Leash" + i.ToString(CultureInfo.InvariantCulture), DayLightPalette.Ink, Vector2.zero, Vector2.zero, false);
+            return beads;
         }
 
         private static RectTransform BuildDj(Transform parent)
@@ -285,12 +327,12 @@ namespace DeckRogue.Client
             DjCell(dj, "HairR", DayLightPalette.Hair, 17, 12, 20, 13);
             DjCell(dj, "BurnL", DayLightPalette.Hair, 8, 11, 9, 12);
             DjCell(dj, "BurnR", DayLightPalette.Hair, 15, 11, 16, 12);
-            DjCell(dj, "Band", DayLightPalette.Paper, 7, 12, 17, 13);
-            DjCell(dj, "CupL", DayLightPalette.Paper, 4, 10, 6, 12);
-            DjCell(dj, "CupLowL", DayLightPalette.Paper, 4, 9, 8, 10);
+            DjCell(dj, "Band", DayLightPalette.Ink, 7, 12, 17, 13);
+            DjCell(dj, "CupL", DayLightPalette.Ink, 4, 10, 6, 12);
+            DjCell(dj, "CupLowL", DayLightPalette.Ink, 4, 9, 8, 10);
             DjCell(dj, "GlowL", DayLightPalette.BoothGlow, 6, 10, 8, 12);
-            DjCell(dj, "CupR", DayLightPalette.Paper, 18, 10, 20, 12);
-            DjCell(dj, "CupLowR", DayLightPalette.Paper, 16, 9, 20, 10);
+            DjCell(dj, "CupR", DayLightPalette.Ink, 18, 10, 20, 12);
+            DjCell(dj, "CupLowR", DayLightPalette.Ink, 16, 9, 20, 10);
             DjCell(dj, "GlowR", DayLightPalette.BoothGlow, 16, 10, 18, 12);
             DjCell(dj, "RimL", DayLightPalette.Ink, 2, 9, 4, 12);
             DjCell(dj, "RimR", DayLightPalette.Ink, 20, 9, 22, 12);
@@ -471,7 +513,7 @@ namespace DeckRogue.Client
                 "",
                 20,
                 TextAnchor.MiddleCenter,
-                DayLightPalette.Paper,
+                DayLightPalette.Ink,
                 Vector2.zero,
                 Vector2.one);
             mark.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -516,6 +558,7 @@ namespace DeckRogue.Client
             private Button _dogLeft;
             private Button _dogRight;
             private HazardSlot[] _slots;
+            private Image[] _leash;
             private readonly WalkHazard[] _hazards = new WalkHazard[HazardSlots];
 
             public void Bind(
@@ -533,6 +576,7 @@ namespace DeckRogue.Client
                 Button dogLeft,
                 Button dogRight,
                 HazardSlot[] slots,
+                Image[] leash,
                 System.Action done)
             {
                 _run = run;
@@ -550,6 +594,7 @@ namespace DeckRogue.Client
                 _dogLeft = dogLeft;
                 _dogRight = dogRight;
                 _slots = slots;
+                _leash = leash;
                 _bound = true;
                 if (_run != null && !_run.Running)
                     Finish();
@@ -657,7 +702,7 @@ namespace DeckRogue.Client
                 if (save.Document != null && new MetaProfile(save.Document).TryFailWalk())
                     save.Flush(SaveFlushTrigger.MetaWalletChanged);
 
-                ShowEnd(Locale.Pick("The leash caught.", "Поводок зацепился."), DayLightPalette.Ink);
+                ShowEnd(Locale.Pick("The leash caught.", "Поводок зацепился."), DayLightPalette.Paper);
             }
 
             private void Clear()
@@ -673,7 +718,7 @@ namespace DeckRogue.Client
 
                 ShowEnd(
                     Locale.Pick("change ", "мелочь ") + coins.ToString(CultureInfo.InvariantCulture),
-                    DayLightPalette.Copper);
+                    DayLightPalette.Coin);
             }
 
             private void ShowEnd(string line, Color color)
@@ -728,6 +773,7 @@ namespace DeckRogue.Client
 
                 PlaceBody(_dj, _run.DjLane, DjFoot, DjHead);
                 PlaceBody(_dog, _run.DogLane, DogFoot, DogHead);
+                PaintLeash();
                 PaintHazards();
             }
 
@@ -744,6 +790,32 @@ namespace DeckRogue.Client
                 body.anchorMax = new Vector2(x1 - inset, y1);
                 body.offsetMin = Vector2.zero;
                 body.offsetMax = Vector2.zero;
+            }
+
+            private void PaintLeash()
+            {
+                if (_leash == null || _dj == null || _dog == null)
+                    return;
+
+                float x0 = (_dj.anchorMin.x + _dj.anchorMax.x) * 0.5f;
+                float y0 = Mathf.Lerp(_dj.anchorMin.y, _dj.anchorMax.y, 0.55f);
+                float x1 = Mathf.Lerp(_dog.anchorMin.x, _dog.anchorMax.x, 0.35f);
+                float y1 = Mathf.Lerp(_dog.anchorMin.y, _dog.anchorMax.y, 0.62f);
+                int count = _leash.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    Image bead = _leash[i];
+                    if (bead == null)
+                        continue;
+                    float t = (i + 0.5f) / count;
+                    float x = Mathf.Lerp(x0, x1, t);
+                    float y = Mathf.Lerp(y0, y1, t);
+                    RectTransform rect = bead.rectTransform;
+                    rect.anchorMin = new Vector2(x - 0.004f, y - 0.004f);
+                    rect.anchorMax = new Vector2(x + 0.004f, y + 0.006f);
+                    rect.offsetMin = Vector2.zero;
+                    rect.offsetMax = Vector2.zero;
+                }
             }
 
             private void PaintHazards()

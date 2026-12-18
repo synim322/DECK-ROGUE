@@ -32,6 +32,8 @@ namespace DeckRogue.Audio
         private readonly GameObject _root;
         private readonly AudioSource[,] _sources = new AudioSource[2, 3];
         private readonly AudioLowPassFilter[,] _filters = new AudioLowPassFilter[2, 3];
+        private readonly AudioSource[,] _spares = new AudioSource[2, 3];
+        private readonly AudioLowPassFilter[,] _spareFilters = new AudioLowPassFilter[2, 3];
         private readonly bool[] _running = new bool[2];
         private readonly bool[] _stopping = new bool[2];
         private readonly double[] _startDsp = new double[2];
@@ -42,7 +44,88 @@ namespace DeckRogue.Audio
         private readonly float[] _filterCutoff = new float[2];
         private readonly float[] _filterQ = new float[2];
         private readonly float[] _stopFade = new float[2];
+        private readonly double[] _sliceLength = new double[2];
+        private readonly double[] _sliceStart = new double[2];
+        private readonly double[] _nextWrap = new double[2];
         private double _lastDsp;
+
+        private readonly double[] _swapAt = new double[2];
+        private readonly double[] _scheduledLength = new double[2];
+        private readonly double[] _scheduledStart = new double[2];
+
+        /// <summary>
+        /// Schedule slice repeats on the DSP clock. The spare sources start exactly
+        /// when the current sources end, so frame rate never drives the audio seek.
+        /// Returns true once when a scheduled loop lands.
+        /// </summary>
+        public bool TickLoop(DeckId deck, double length, double barDuration)
+        {
+            int index = (int)deck;
+            double now = AudioSettings.dspTime;
+            if (!_running[index] || _stopping[index] || now < _startDsp[index]
+                || barDuration <= 0d || AudioListener.pause)
+                return false;
+
+            bool landed = CompleteLoopSwap(index, now);
+            if (_swapAt[index] > 0d)
+                return landed;
+
+            bool changed = length != _sliceLength[index];
+            if (!changed && length <= 0d)
+                return landed;
+            if (!changed && now < _nextWrap[index] - 0.25d)
+                return landed;
+
+            AudioClip clip = _sources[index, 0].clip;
+            if (clip == null)
+                return landed;
+
+            double boundary = _nextWrap[index];
+            if (changed || boundary < now + 0.05d)
+                boundary = _startDsp[index] + Math.Ceiling((now + 0.15d - _startDsp[index]) / barDuration) * barDuration;
+
+            double sliceStart = _sliceStart[index];
+            if (changed && length > 0d)
+                sliceStart = Math.Floor(_sources[index, 0].time / length) * length;
+            if (length <= 0d)
+                sliceStart = (_sources[index, 0].time + boundary - now) % clip.length;
+
+            for (int stem = 0; stem < 3; stem++)
+            {
+                AudioSource current = _sources[index, stem];
+                AudioSource next = _spares[index, stem];
+                next.Stop();
+                next.clip = current.clip;
+                next.timeSamples = (int)((long)Math.Round(sliceStart * next.clip.frequency) % next.clip.samples);
+                next.PlayScheduled(boundary);
+                current.SetScheduledEndTime(boundary);
+            }
+            _swapAt[index] = boundary;
+            _scheduledLength[index] = length;
+            _scheduledStart[index] = sliceStart;
+            return landed;
+        }
+
+        private bool CompleteLoopSwap(int deck, double now)
+        {
+            if (_swapAt[deck] <= 0d || now < _swapAt[deck])
+                return false;
+
+            for (int stem = 0; stem < 3; stem++)
+            {
+                AudioSource old = _sources[deck, stem];
+                _sources[deck, stem] = _spares[deck, stem];
+                _spares[deck, stem] = old;
+                AudioLowPassFilter oldFilter = _filters[deck, stem];
+                _filters[deck, stem] = _spareFilters[deck, stem];
+                _spareFilters[deck, stem] = oldFilter;
+            }
+            _sliceLength[deck] = _scheduledLength[deck];
+            _sliceStart[deck] = _scheduledStart[deck];
+            _nextWrap[deck] = _swapAt[deck] + _sliceLength[deck];
+            _swapAt[deck] = 0d;
+            return _sliceLength[deck] > 0d;
+        }
 
         public NativeUnityAudioBackend()
         {
@@ -58,29 +141,32 @@ namespace DeckRogue.Audio
                 for (int stem = 0; stem < 3; stem++)
                 {
                     _stemTarget[deck, stem] = 1f;
-                    var child = new GameObject(((DeckId)deck) + "_" + ((StemId)stem));
-                    child.transform.SetParent(_root.transform, false);
-#if UNITY_WEBGL && !UNITY_EDITOR
-                    DeckRogue_BeginChannel(deck, stem);
-#endif
-                    AudioSource source = child.AddComponent<AudioSource>();
-                    source.playOnAwake = false;
-                    source.loop = true;
-                    source.spatialBlend = 0f;
-                    source.dopplerLevel = 0f;
-                    source.priority = 64;
-                    source.volume = 0f;
-                    _sources[deck, stem] = source;
-
-                    AudioLowPassFilter filter = child.AddComponent<AudioLowPassFilter>();
-                    filter.cutoffFrequency = FilterCutoffOpenHz;
-                    filter.lowpassResonanceQ = ResonanceQ(0f);
-                    _filters[deck, stem] = filter;
-#if UNITY_WEBGL && !UNITY_EDITOR
-                    DeckRogue_CaptureChannel();
-#endif
+                    CreateChannel(deck, stem, "", out _sources[deck, stem], out _filters[deck, stem]);
+                    CreateChannel(deck, stem, "_Loop", out _spares[deck, stem], out _spareFilters[deck, stem]);
                 }
             }
+        }
+
+        private void CreateChannel(int deck, int stem, string suffix, out AudioSource source, out AudioLowPassFilter filter)
+        {
+            var child = new GameObject(((DeckId)deck) + "_" + ((StemId)stem) + suffix);
+            child.transform.SetParent(_root.transform, false);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            DeckRogue_BeginChannel(deck, stem);
+#endif
+            source = child.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.loop = true;
+            source.spatialBlend = 0f;
+            source.dopplerLevel = 0f;
+            source.priority = 64;
+            source.volume = 0f;
+            filter = child.AddComponent<AudioLowPassFilter>();
+            filter.cutoffFrequency = FilterCutoffOpenHz;
+            filter.lowpassResonanceQ = ResonanceQ(0f);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            DeckRogue_CaptureChannel();
+#endif
         }
 
         public bool IsRunning(DeckId deck)
@@ -111,6 +197,7 @@ namespace DeckRogue.Audio
         public void PlayClipsNow(DeckId deck, AudioClip low, AudioClip percussion, AudioClip music)
         {
             int index = (int)deck;
+            FinishStop(index);
             var clips = new[] { low, percussion, music };
             for (int stem = 0; stem < 3; stem++)
             {
@@ -185,6 +272,20 @@ namespace DeckRogue.Audio
             return DeckStartStatus.Started;
         }
 
+        public DeckStartStatus TryCueDeck(DeckId deck, double dspTime)
+        {
+            int index = (int)deck;
+            if (dspTime < AudioSettings.dspTime + 0.01d)
+                return DeckStartStatus.TimeInThePast;
+            for (int stem = 0; stem < 3; stem++)
+            {
+                if (_sources[index, stem].clip == null)
+                    return DeckStartStatus.MissingClip;
+            }
+            FinishStop(index);
+            return TryStartDeck(deck, dspTime);
+        }
+
         public void BeginStop(DeckId deck)
         {
             int index = (int)deck;
@@ -206,6 +307,9 @@ namespace DeckRogue.Audio
                 _stemTarget[index, stem] = 1f;
                 AudioSource source = _sources[index, stem];
                 source.clip = null;
+                _spares[index, stem].clip = null;
+                _spareFilters[index, stem].cutoffFrequency = FilterCutoffOpenHz;
+                _spareFilters[index, stem].lowpassResonanceQ = ResonanceQ(0f);
                 AudioLowPassFilter filter = _filters[index, stem];
                 filter.cutoffFrequency = FilterCutoffOpenHz;
                 filter.lowpassResonanceQ = ResonanceQ(0f);
@@ -238,6 +342,7 @@ namespace DeckRogue.Audio
                     float target = _deckTarget[deck] * _stemTarget[deck, stem] * _stopFade[deck];
                     _applied[deck, stem] = Mathf.MoveTowards(_applied[deck, stem], target, step);
                     _sources[deck, stem].volume = _applied[deck, stem];
+                    _spares[deck, stem].volume = _applied[deck, stem];
                 }
 
 #if !(UNITY_WEBGL && !UNITY_EDITOR)
@@ -292,6 +397,8 @@ namespace DeckRogue.Audio
                 AudioLowPassFilter filter = _filters[deck, stem];
                 filter.cutoffFrequency = _filterCutoff[deck];
                 filter.lowpassResonanceQ = _filterQ[deck];
+                _spareFilters[deck, stem].cutoffFrequency = _filterCutoff[deck];
+                _spareFilters[deck, stem].lowpassResonanceQ = _filterQ[deck];
             }
         }
 #endif
@@ -314,11 +421,15 @@ namespace DeckRogue.Audio
 
         private void FinishStop(int deck)
         {
+            _sliceLength[deck] = 0d;
+            _swapAt[deck] = 0d;
             for (int stem = 0; stem < 3; stem++)
             {
                 AudioSource source = _sources[deck, stem];
                 source.Stop();
                 source.volume = 0f;
+                _spares[deck, stem].Stop();
+                _spares[deck, stem].volume = 0f;
                 _applied[deck, stem] = 0f;
             }
 

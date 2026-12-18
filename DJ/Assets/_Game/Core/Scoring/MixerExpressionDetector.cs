@@ -286,10 +286,12 @@ namespace DeckRogue.Core.Scoring
                     _loopChangedB = snapshot.LoopBarsB != MixSnapshot.DefaultLoopBars;
             }
 
-            bool snapA = snapshot.QuantizedStartA
+            bool snapA = (snapshot.QuantizedStartA || snapshot.LoopWrappedA)
+                && snapshot.DeckAPlaying && snapshot.GainA >= AudibleGain
                 && _loopChangedA
                 && snapshot.LoopBarsA != MixSnapshot.DefaultLoopBars;
-            bool snapB = snapshot.QuantizedStartB
+            bool snapB = (snapshot.QuantizedStartB || snapshot.LoopWrappedB)
+                && snapshot.DeckBPlaying && snapshot.GainB >= AudibleGain
                 && _loopChangedB
                 && snapshot.LoopBarsB != MixSnapshot.DefaultLoopBars;
             if (!snapA && !snapB)
@@ -384,7 +386,9 @@ namespace DeckRogue.Core.Scoring
             int loopBarsA,
             int loopBarsB,
             bool quantizedStartA,
-            bool quantizedStartB)
+            bool quantizedStartB,
+            bool loopWrappedA = false,
+            bool loopWrappedB = false)
         {
             AudioTime = audioTime;
             Paused = paused;
@@ -402,6 +406,8 @@ namespace DeckRogue.Core.Scoring
             LoopBarsB = loopBarsB;
             QuantizedStartA = quantizedStartA;
             QuantizedStartB = quantizedStartB;
+            LoopWrappedA = loopWrappedA;
+            LoopWrappedB = loopWrappedB;
         }
 
         public double AudioTime { get; }
@@ -420,6 +426,8 @@ namespace DeckRogue.Core.Scoring
         public int LoopBarsB { get; }
         public bool QuantizedStartA { get; }
         public bool QuantizedStartB { get; }
+        public bool LoopWrappedA { get; }
+        public bool LoopWrappedB { get; }
 
         public static MixerExpressionSnapshot FromMix(MixSnapshot mix)
         {
@@ -439,7 +447,9 @@ namespace DeckRogue.Core.Scoring
                 mix.LoopBarsA,
                 mix.LoopBarsB,
                 mix.QuantizedStartA,
-                mix.QuantizedStartB);
+                mix.QuantizedStartB,
+                mix.LoopWrappedA,
+                mix.LoopWrappedB);
         }
 
         public MixSnapshot ToMix()
@@ -467,7 +477,9 @@ namespace DeckRogue.Core.Scoring
                 QuantizedStartA,
                 QuantizedStartB,
                 1d,
-                1d);
+                1d,
+                LoopWrappedA,
+                LoopWrappedB);
         }
     }
 }
