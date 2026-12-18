@@ -98,6 +98,15 @@ const preview = [];
 // These four presses are authored in ../PressureCuts/render.py. Keep legacy
 // regeneration from flattening their stereo MUSIC or replacing their masters.
 const pressureCuts = new Set(['neon_pulse','bass_reactor','warehouse_line','signal_carrier']);
+// The current score renderer also lists its canonical pressings per batch. Treat
+// all as checked-in masters; this historical tool must never overwrite them.
+for(let batch=1;batch<=4;batch++){
+  const receipt=new URL('../ClubPressings/batch-'+batch+'.json',import.meta.url);
+  if(fs.existsSync(receipt))
+    for(const id of Object.keys(JSON.parse(fs.readFileSync(receipt,'utf8'))))
+      pressureCuts.add(id);
+}
+
 function currentMonoMix(id) {
   const stems = ['low','perc','music'].map(role=>fs.readFileSync(path.join(dir,id+'_'+role+'.wav')));
   const mix = new Float32Array(frames);
