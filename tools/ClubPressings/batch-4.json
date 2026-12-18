@@ -1,0 +1,240 @@
+{
+  "chrome_wake": {
+    "lufs_i": -20.7,
+    "peak": 0.39306,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/chrome_wake_low.wav": "f030d85385cf64bbcdbce003b4196546492c6c80b1feca7b02518e656aeb6426",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/chrome_wake_music.wav": "b54c52b40ff58fc459c0de6c9c17ffe4677b701d1db46bf6c70a815f432932c6",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/chrome_wake_perc.wav": "8a171fa05e772470537e0551280af37bd9dd1260e84bf98118c380e8295c316a"
+    },
+    "stem_rms": {
+      "low": 0.0712,
+      "music": 0.03547,
+      "perc": 0.00662
+    },
+    "stereo_music": true,
+    "target_lufs_i": -20.7,
+    "true_peak_dbtp": -8.1
+  },
+  "exchange_acid": {
+    "lufs_i": -20.3,
+    "peak": 0.37038,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/exchange_acid_low.wav": "b715700bc0daabd4978ff153414f2fdb30b719de2c5999e18dbdebffe3a04b1e",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/exchange_acid_music.wav": "60314c65c8cd98e1deba0688cb9c9bf5c108236b262a6395083e63ec60e558e5",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/exchange_acid_perc.wav": "6452e2e48b932cc6e37522eacb635986db40f7833e03c7122eb256ed53700aac"
+    },
+    "stem_rms": {
+      "low": 0.08011,
+      "music": 0.0314,
+      "perc": 0.0072
+    },
+    "stereo_music": true,
+    "target_lufs_i": -20.3,
+    "true_peak_dbtp": -8.6
+  },
+  "festival_anthem": {
+    "lufs_i": -19.9,
+    "peak": 0.43924,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/festival_anthem_low.wav": "41b8ad689fed618df805a034f77c8bc8344ea91ba18d8455be633d7cb29c6f11",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/festival_anthem_music.wav": "c1818ca239492175791f85baf018399f4a8e176ee35d6b0fc7a307cb30b574b8",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/festival_anthem_perc.wav": "0aecf308bf4c45056b8f47b697149ec993091a146cd2d799e1c88949f22c2a1a"
+    },
+    "stem_rms": {
+      "low": 0.08706,
+      "music": 0.02987,
+      "perc": 0.00731
+    },
+    "stereo_music": true,
+    "target_lufs_i": -19.9,
+    "true_peak_dbtp": -7.1
+  },
+  "hardline_yellow": {
+    "lufs_i": -19.9,
+    "peak": 0.37821,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/hardline_yellow_low.wav": "7d63e44ccd10d674b7d16ce1dd5436b3a4d9aa39d5c28ba4e211c72def8d0c7e",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/hardline_yellow_music.wav": "9af3feb8ca923edef529c84e03c24fba882e0b66a1d4bd6c71bf1357dff195f4",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/hardline_yellow_perc.wav": "f0234c31b3b8184a0d1d119288453fe89245057eee38f93071ef51800ab5f7e4"
+    },
+    "stem_rms": {
+      "low": 0.08868,
+      "music": 0.0228,
+      "perc": 0.00806
+    },
+    "stereo_music": false,
+    "target_lufs_i": -19.9,
+    "true_peak_dbtp": -8.4
+  },
+  "market_click": {
+    "lufs_i": -20.5,
+    "peak": 0.3718,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/market_click_low.wav": "3a174a72a787ac631cc5480868d6056c1f51b6316afd99b0beb44143fb965046",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/market_click_music.wav": "6e56593edb0c292c7a0e7710dd7c9e224f52c69e1e3286131df088767b7ee3e4",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/market_click_perc.wav": "56e7e10981652348f381a722b62a470dc614a021d68cd95b4ee089d18fdbd8a0"
+    },
+    "stem_rms": {
+      "low": 0.08579,
+      "music": 0.02339,
+      "perc": 0.00802
+    },
+    "stereo_music": false,
+    "target_lufs_i": -20.5,
+    "true_peak_dbtp": -8.6
+  },
+  "nave_pad": {
+    "lufs_i": -20.7,
+    "peak": 0.42171,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/nave_pad_low.wav": "9725dbe6e816ee6814bb2de277785328952cd94be66792fd1607aaa419136963",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/nave_pad_music.wav": "636ed281c74fb40b46c17089a7113b40caef08595c732f06ca35aff6a830d534",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/nave_pad_perc.wav": "7ba5e2cbda1d29e2fd3cc624623390afb935b3827e389bd07b71a164aa237ca2"
+    },
+    "stem_rms": {
+      "low": 0.07766,
+      "music": 0.02269,
+      "perc": 0.00551
+    },
+    "stereo_music": true,
+    "target_lufs_i": -20.7,
+    "true_peak_dbtp": -7.4
+  },
+  "night_ledger": {
+    "lufs_i": -20.5,
+    "peak": 0.33691,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/night_ledger_low.wav": "7fd198f9728a9bf393db46068e10613c561dda42bc2d897baa82319fcd3b0f28",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/night_ledger_music.wav": "85db98765c9dac13b6d667b6bfb6aa373eab4cbbcfa8e71ee49f444276ad5eda",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/night_ledger_perc.wav": "bde5cb5b13e60263eef2c0c0ca34ec80b37aa64935ad00dc1b64b1515cb07b53"
+    },
+    "stem_rms": {
+      "low": 0.08377,
+      "music": 0.02663,
+      "perc": 0.00818
+    },
+    "stereo_music": false,
+    "target_lufs_i": -20.5,
+    "true_peak_dbtp": -9.4
+  },
+  "prism_choir": {
+    "lufs_i": -20.5,
+    "peak": 0.37376,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/prism_choir_low.wav": "a5e1e26a27a24a6b32e9ae2cf4b27c5011ae7910a904053f4565960e210e90ef",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/prism_choir_music.wav": "3d2067573e656998caa34c0db6c2b0d0d1e143ddeaeb6948ec09a1c6e8658f4d",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/prism_choir_perc.wav": "83931587e448bdb03e8187b9119a55140da7e405c4ac1955680b1f9f97153564"
+    },
+    "stem_rms": {
+      "low": 0.0799,
+      "music": 0.02448,
+      "perc": 0.00611
+    },
+    "stereo_music": true,
+    "target_lufs_i": -20.5,
+    "true_peak_dbtp": -8.5
+  },
+  "relay_dub": {
+    "lufs_i": -20.9,
+    "peak": 0.40701,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/relay_dub_low.wav": "60bc7d560986fc40e4409822f4fe12bc0cbd883d32e70e5ed956acc48a98291c",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/relay_dub_music.wav": "a65499a461c02576dddbdcf04a9b1ca9a56d1a665853fccf235848b3be368583",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/relay_dub_perc.wav": "9372d5bd526590514dc8fb5d28d667a8e469f0bcd746c67a0248dfcc18ff96a5"
+    },
+    "stem_rms": {
+      "low": 0.08053,
+      "music": 0.02258,
+      "perc": 0.00555
+    },
+    "stereo_music": true,
+    "target_lufs_i": -20.9,
+    "true_peak_dbtp": -7.8
+  },
+  "roof_hum": {
+    "lufs_i": -20.3,
+    "peak": 0.35333,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/roof_hum_low.wav": "0bf891ba4cdedd20ba3b0d00b29cabec5a044c96dbef86901c611ca970794b88",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/roof_hum_music.wav": "bde6398b51191c92cae80f612f9446f673b6435835395230fd993984fd5e75b8",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/roof_hum_perc.wav": "5b30d832c560a6ad25e94750a42eb4aa116adf0b2380d0bd9e0be37edfa64213"
+    },
+    "stem_rms": {
+      "low": 0.08576,
+      "music": 0.02526,
+      "perc": 0.00701
+    },
+    "stereo_music": true,
+    "target_lufs_i": -20.3,
+    "true_peak_dbtp": -9.0
+  },
+  "salt_chrome": {
+    "lufs_i": -20.5,
+    "peak": 0.36486,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/salt_chrome_low.wav": "ad25ecdd337f63427a0bbe7bca974da985b67b84a7b17cf93ae9df0d0858f601",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/salt_chrome_music.wav": "e779e78ffef6932888d841473dfbf05edd844788899635457250619342e7a729",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/salt_chrome_perc.wav": "14ee9f9f038c18a3af511faaa82d679d689da79b8b18a99feb17f1362e4c281d"
+    },
+    "stem_rms": {
+      "low": 0.08173,
+      "music": 0.02482,
+      "perc": 0.00697
+    },
+    "stereo_music": true,
+    "target_lufs_i": -20.5,
+    "true_peak_dbtp": -8.7
+  },
+  "skywire": {
+    "lufs_i": -20.1,
+    "peak": 0.3548,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/skywire_low.wav": "45b1072170ec19c79db981e18553f195c95d124f0dece3ff4d21f24620560667",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/skywire_music.wav": "7b70bc6c6e0209e4f9c936e8683e0dd42cefbbfe7eee4b6b36f9cce57b27dd02",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/skywire_perc.wav": "9684d77ed046ce572d9e1ef483e9039559c284c2f9928699bb6af03c44aa746e"
+    },
+    "stem_rms": {
+      "low": 0.0886,
+      "music": 0.02324,
+      "perc": 0.00755
+    },
+    "stereo_music": true,
+    "target_lufs_i": -20.1,
+    "true_peak_dbtp": -9.0
+  },
+  "static_crown": {
+    "lufs_i": -20.1,
+    "peak": 0.35473,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/static_crown_low.wav": "0c4248343afcd645db10c08721e6f4550bcc909bc11e3d6810824c87a0f00664",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/static_crown_music.wav": "a87617f51731ea8b70755aab59f4a94371e1ab57b66650ddbdbb9dc768134ca4",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/static_crown_perc.wav": "8125378b91ffbe7563b95f8a9c95cab1a9a052f9852c2f7c038498111238825d"
+    },
+    "stem_rms": {
+      "low": 0.09032,
+      "music": 0.02159,
+      "perc": 0.00686
+    },
+    "stereo_music": true,
+    "target_lufs_i": -20.1,
+    "true_peak_dbtp": -9.0
+  },
+  "velvet_hush": {
+    "lufs_i": -20.9,
+    "peak": 0.35324,
+    "sha256": {
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/velvet_hush_low.wav": "6a50753e4b42bdd0c6f2f99645963a7ff6258f9590c99fc43d4872c32f9f2bf0",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/velvet_hush_music.wav": "e918d0faae20edaaa02d29c948bd6edfc169147bff58f292ed471cc3f982a046",
+      "DJ/Assets/_Game/Audio/Resources/TestLoops/velvet_hush_perc.wav": "b7347385bfebfbe70ccd09399287285f3dee02bb003377f91f77df97131f6a70"
+    },
+    "stem_rms": {
+      "low": 0.07239,
+      "music": 0.03531,
+      "perc": 0.00476
+    },
+    "stereo_music": true,
+    "target_lufs_i": -20.9,
+    "true_peak_dbtp": -9.0
+  }
+}
