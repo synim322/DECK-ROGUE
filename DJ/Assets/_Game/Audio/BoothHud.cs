@@ -34,6 +34,9 @@ namespace DeckRogue.Audio
         public string Message;
         public bool HasProgramMix;
         public float ProgramBass, ProgramPerc, ProgramMusic, ProgramBalance, ProgramLevel;
+        public float CircuitAmount;
+        public ConsoleCircuit Circuit;
+        public string WornConsole;
         public double ElapsedSeconds;
         public int Hype;
         public int Combo;
@@ -388,6 +391,9 @@ namespace DeckRogue.Audio
         private readonly GameObject _cueReadyBadgeA;
         private readonly GameObject _cueReadyBadgeB;
         private readonly Text _queuedLoad;
+        private readonly RectTransform _soundRail;
+        private readonly Text _soundCaption;
+        private readonly Image[] _soundBands = new Image[3];
         private readonly Text _clubRequest;
         private readonly Slider _filterA;
         private readonly Slider _filterB;
@@ -607,6 +613,30 @@ namespace DeckRogue.Audio
             _filterARect = _filterA != null ? _filterA.transform as RectTransform : null;
             _percARect = _percA != null ? _percA.transform as RectTransform : null;
             _loopARect = _loopImageA != null ? _loopImageA.rectTransform : null;
+            // Non-interactive from the exact program bus: handle moves on an idle
+            // platter don't light the room. Keep labels/pads outside this center rail.
+            _soundRail = ImageOf(ui, "ProgramMeters", solid,
+                new Color(0.06f, 0.06f, 0.14f, 0.96f), false).rectTransform;
+            _soundCaption = Label(_soundRail, "Circuit", font, "", 14, Ink, TextAnchor.MiddleCenter,
+                new Vector2(0.03f, 0.48f), new Vector2(0.97f, 0.99f));
+            string[] bands = { Locale.Pick("LOW", "НИЗ"), Locale.Pick("DRUMS", "УДАР"), Locale.Pick("MUSIC", "МУЗ") };
+            Color[] accents = { DeckB, Mint, DeckA };
+            for (int i = 0; i < _soundBands.Length; i++)
+            {
+                float x = 0.025f + i * 0.32f;
+                Image track = ImageOf(_soundRail, bands[i] + "Track", solid, LampOff, false);
+                Place(track.rectTransform, x, 0.06f, x + 0.305f, 0.41f);
+                Image fill = ImageOf(track.transform, "Signal", solid, accents[i], false);
+                Stretch(fill.rectTransform);
+                fill.type = Image.Type.Filled;
+                fill.fillMethod = Image.FillMethod.Horizontal;
+                fill.fillAmount = 0f;
+                _soundBands[i] = fill;
+                Label(track.transform, "Band", font, bands[i], 11, Ink, TextAnchor.MiddleCenter,
+                    Vector2.zero, Vector2.one);
+            }
+            _soundRail.gameObject.SetActive(false);
+
             Image scrim = ImageOf(ui, "RewardScrim", solid, new Color(0.04f, 0.03f, 0.07f, 0.78f), true);
             Stretch(scrim.rectTransform);
             _rewardScrim = scrim.gameObject;
@@ -1047,6 +1077,7 @@ namespace DeckRogue.Audio
             ApplyDeck(_trackA, _detailA, _stateA, _loopA, _bassA, _bassAImage, _discA, _discAMark, _switchA, _rimA, DeckA, snapshot.A);
             ApplyDeck(_trackB, _detailB, _stateB, _loopB, _bassB, _bassBImage, _discB, _discBMark, _switchB, _rimB, DeckB, snapshot.B);
             PaintMix(snapshot);
+            PaintProgramMeters(snapshot, showAction || showOutcome || snapshot.ShowReward);
             PaintActionFeedback(snapshot);
             PaintAct1(snapshot);
         }
@@ -1091,6 +1122,22 @@ namespace DeckRogue.Audio
             if (control == null) return;
             BoothControlFeedback feedback = control.GetComponent<BoothControlFeedback>();
             if (feedback != null) feedback.Pulse();
+        }
+
+        private void PaintProgramMeters(BoothSnapshot s, bool hidden)
+        {
+            bool show = s.HasProgramMix && !hidden;
+            if (_soundRail.gameObject.activeSelf != show) _soundRail.gameObject.SetActive(show);
+            if (!show) return;
+            _soundBands[0].fillAmount = Mathf.Clamp01(s.ProgramBass);
+            _soundBands[1].fillAmount = Mathf.Clamp01(s.ProgramPerc);
+            _soundBands[2].fillAmount = Mathf.Clamp01(s.ProgramMusic);
+            bool live = s.CircuitAmount > 0.05f;
+            _soundCaption.color = live ? Mint : Ink;
+            Assign(_soundCaption, (s.WornConsole ?? "") + " · " +
+                (live ? ConsoleVoice.Label(s.Circuit)
+                    : (s.ProgramLevel <= 0.02f ? Locale.Pick("no signal", "нет сигнала")
+                        : Locale.Pick("program", "в эфире"))));
         }
 
         private void PaintMix(BoothSnapshot snapshot)
@@ -1714,6 +1761,7 @@ namespace DeckRogue.Audio
                     Place(_secondaryRunButtonRect, 0.37f, 0.360f, 0.63f, 0.450f);
                 Place(_feedbackRail, 0.36f, 0.135f, 0.64f, 0.252f);
                 Place(_queuedLoad.rectTransform, 0.37f, 0.155f, 0.63f, 0.175f);
+                Place(_soundRail, 0.361f, 0.263f, 0.639f, 0.302f);
                 // ≥48px-ish pause hit on phones — top-left over the stage.
                 if (_pauseButtonRect != null)
                     Place(_pauseButtonRect, 0.02f, 0.920f, 0.22f, 0.998f);
@@ -1737,6 +1785,7 @@ namespace DeckRogue.Audio
                     Place(_secondaryRunButtonRect, 0.39f, 0.230f, 0.61f, 0.320f);
                 Place(_feedbackRail, 0.36f, 0.115f, 0.64f, 0.172f);
                 Place(_queuedLoad.rectTransform, 0.39f, 0.125f, 0.61f, 0.145f);
+                Place(_soundRail, 0.366f, 0.178f, 0.634f, 0.226f);
                 if (_pauseButtonRect != null)
                     Place(_pauseButtonRect, 0.015f, 0.92f, 0.12f, 0.985f);
                 SetChromeFonts(22, 26, 18, 22, 26);
@@ -2039,14 +2088,14 @@ namespace DeckRogue.Audio
             filter = BuildFilterSlider(pad, "Filter", font, solid, accent, onFilter);
             // Narrow stem columns — short vertical travel, not wide slabs.
             perc = BuildStemSlider(pad, "Perc", font, solid, accent, Locale.Pick("PERC", "УДАР"),
-                new Vector2(0.04f, 0.18f), new Vector2(0.18f, 0.50f), 1f, onPerc);
+                new Vector2(0.03f, 0.17f), new Vector2(0.20f, 0.51f), 1f, onPerc);
             music = BuildStemSlider(pad, "Music", font, solid, accent, Locale.Pick("MUSIC", "МУЗЫКА"),
-                new Vector2(0.20f, 0.18f), new Vector2(0.34f, 0.50f), 1f, onMusic);
+                new Vector2(0.22f, 0.17f), new Vector2(0.39f, 0.51f), 1f, onMusic);
             line = BuildStemSlider(pad, "Line", font, solid, accent, Locale.Pick("LINE", "ЛИНИЯ"),
-                new Vector2(0.36f, 0.18f), new Vector2(0.50f, 0.50f), 1f, onLine);
+                new Vector2(0.41f, 0.17f), new Vector2(0.58f, 0.51f), 1f, onLine);
 
             loopImage = ButtonOf(pad, font, solid, Locale.Pick("LOOP ", "ПЕТЛЯ ") + "8", Face, Ink, 15,
-                new Vector2(0.54f, 0.18f), new Vector2(0.96f, 0.50f), () =>
+                new Vector2(0.61f, 0.17f), new Vector2(0.97f, 0.51f), () =>
                 {
                     if (onLoop != null)
                         onLoop();

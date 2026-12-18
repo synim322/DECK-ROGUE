@@ -220,6 +220,18 @@ namespace DeckRogue.Audio
             _deckTarget[(int)deck] = Mathf.Clamp01(gain);
         }
 
+        /// <summary>One program frame written to both the primary and shadow loop sources.</summary>
+        public void SetProgram(DeckId deck, DeckMixer.DeckProgram signal)
+        {
+            SetDeckTarget(deck, (float)signal.Gain);
+            SetStemTarget(deck, StemId.Low, (float)signal.Low);
+            SetStemTarget(deck, StemId.Perc, (float)signal.Perc);
+            SetStemTarget(deck, StemId.Music, (float)signal.Music);
+            SetFilterAmount(deck, (float)signal.Filter);
+        }
+
+        public bool IsShortLoopActive(DeckId deck) => _sliceLength[(int)deck] > 0d;
+
         public void SetStemTarget(DeckId deck, StemId stem, float gain)
         {
             _stemTarget[(int)deck, (int)stem] = Mathf.Clamp01(gain);
@@ -231,7 +243,9 @@ namespace DeckRogue.Audio
         public void SetFilterAmount(DeckId deck, float amount)
         {
             int index = (int)deck;
-            _filterAmount[index] = Mathf.Clamp01(amount);
+            float clamped = Mathf.Clamp01(amount);
+            if (Mathf.Abs(_filterAmount[index] - clamped) < 0.0001f) return;
+            _filterAmount[index] = clamped;
 #if UNITY_WEBGL && !UNITY_EDITOR
             PushWebFilter(index);
 #endif
@@ -319,9 +333,10 @@ namespace DeckRogue.Audio
 #endif
         }
 
-        public void Tick()
+        public void Tick() => AdvanceTo(AudioSettings.dspTime);
+
+        private void AdvanceTo(double now)
         {
-            double now = AudioSettings.dspTime;
             float dt = (float)Math.Max(0d, now - _lastDsp);
             _lastDsp = now;
             float step = GainRampSeconds <= 0f ? 1f : Mathf.Clamp01(dt / GainRampSeconds);
