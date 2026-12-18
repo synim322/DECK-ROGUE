@@ -1,3 +1,5 @@
+using DeckRogue.Core.Audio;
+
 namespace DeckRogue.Core.Scoring
 {
     /// <summary>
@@ -117,7 +119,9 @@ namespace DeckRogue.Core.Scoring
             double channelA,
             double channelB,
             bool loopWrappedA = false,
-            bool loopWrappedB = false)
+            bool loopWrappedB = false,
+            DeckMixer.DeckProgram? outputA = null,
+            DeckMixer.DeckProgram? outputB = null)
         {
             AudioTime = audioTime;
             Paused = paused;
@@ -144,7 +148,22 @@ namespace DeckRogue.Core.Scoring
             ChannelB = channelB;
             LoopWrappedA = loopWrappedA;
             LoopWrappedB = loopWrappedB;
+            OutputA = outputA ?? DryOutput(gainA, lowA, percA, musicA, filterA);
+            OutputB = outputB ?? DryOutput(gainB, lowB, percB, musicB, filterB);
         }
+
+        private static DeckMixer.DeckProgram DryOutput(double gain, double low, double perc, double music, double filter)
+        {
+            double lowTrim = gain > 0d ? System.Math.Min(1d, low / gain) : 0d;
+            return new DeckMixer.DeckProgram(gain, lowTrim, perc, music, filter);
+        }
+
+        // Raw knob values above remain evidence of player gestures, not passive hardware.
+        // These are the heard stem weights after the deck's circuit and CUT articulation.
+        public DeckMixer.DeckProgram OutputA { get; }
+        public DeckMixer.DeckProgram OutputB { get; }
+        public double HeardA => DeckAPlaying ? OutputA.Weight : 0d;
+        public double HeardB => DeckBPlaying ? OutputB.Weight : 0d;
 
         /// <summary>Default phrase loop length in bars (LoopLengthMode.Phrase8).</summary>
         public const int DefaultLoopBars = 8;
