@@ -76,6 +76,7 @@ namespace DeckRogue.Audio
         private bool _alignJudge;
         private long _commandId;
         private bool _ready;
+        private bool _wrappedA, _wrappedB;
         private string _lastScoreKind = "";
         private string _lastCleanTransitionId = "";
         private bool _cleanPrepEligible;
@@ -253,6 +254,7 @@ namespace DeckRogue.Audio
             if (_backend == null || GamelyPlatform.Blocked)
                 return;
 
+            RefreshLoopBoundaries();
             PushGains();
             _backend.Tick();
             ReleaseStoppedDeck(DeckId.A);
@@ -276,7 +278,9 @@ namespace DeckRogue.Audio
 
         private void EnsureFirstNightCoach()
         {
-            if (_coachGateChecked || _hud == null)
+            if (_coachGateChecked || _hud == null || _paused || _betweenClub || DayHubOverlay.IsShowing)
+                return;
+            if (_act1 == null || (_act1.Readout.Phase != RunPhase.PreClub && _act1.Readout.Phase != RunPhase.Performing))
                 return;
 
             _coachGateChecked = true;
@@ -1037,7 +1041,8 @@ namespace DeckRogue.Audio
         private void PollKeys()
         {
             Keyboard keyboard = Keyboard.current;
-            if (keyboard == null)
+            if (keyboard == null || _betweenClub || (_clubStory != null && _clubStory.IsOpen)
+                || DayHubOverlay.IsShowing)
                 return;
 
             if (keyboard.escapeKey.wasPressedThisFrame)
@@ -1046,59 +1051,57 @@ namespace DeckRogue.Audio
                 return;
             }
 
-            if (_paused)
-                return;
+            if (_paused) return;
 
-            if (keyboard.qKey.wasPressedThisFrame)
-                StartDeck(DeckId.A);
-            if (keyboard.pKey.wasPressedThisFrame)
-                StartDeck(DeckId.B);
-            if (keyboard.aKey.wasPressedThisFrame)
-                ToggleBass(DeckId.A);
-            if (keyboard.lKey.wasPressedThisFrame)
-                ToggleBass(DeckId.B);
-            // 1/2/3 pick a reward card only on the reward screen. During a set they load crate slots.
-            if (_act1 != null && _act1.Readout.Phase == RunPhase.Reward)
-                PollRewardKeys(keyboard);
-            else
+            RunPhase phase = _act1 != null ? _act1.Readout.Phase : RunPhase.Performing;
+            if (phase == RunPhase.Reward)
             {
-                if (keyboard.digit1Key.wasPressedThisFrame)
-                    LoadCrateSlot(0);
-                if (keyboard.digit2Key.wasPressedThisFrame)
-                    LoadCrateSlot(1);
-                if (keyboard.digit3Key.wasPressedThisFrame)
-                    LoadCrateSlot(2);
-                if (keyboard.digit4Key.wasPressedThisFrame)
-                    LoadCrateSlot(3);
-                if (keyboard.digit5Key.wasPressedThisFrame)
-                    LoadCrateSlot(4);
-                if (keyboard.digit6Key.wasPressedThisFrame)
-                    LoadCrateSlot(5);
-                if (keyboard.digit7Key.wasPressedThisFrame)
-                    LoadCrateSlot(6);
-                if (keyboard.digit8Key.wasPressedThisFrame)
-                    LoadCrateSlot(7);
+                PollRewardKeys(keyboard);
+                return;
             }
+            if (phase != RunPhase.PreClub && phase != RunPhase.Performing) return;
 
-            float nudge = 0f;
-            if (keyboard.leftArrowKey.isPressed)
-                nudge -= 0.02f;
-            if (keyboard.rightArrowKey.isPressed)
-                nudge += 0.02f;
-            if (nudge != 0f && _hud != null)
-                _hud.NudgeCrossfader(nudge);
+            if (keyboard.qKey.wasPressedThisFrame) StartDeck(DeckId.A);
+            if (keyboard.pKey.wasPressedThisFrame) StartDeck(DeckId.B);
+            if (keyboard.aKey.wasPressedThisFrame) ToggleBass(DeckId.A);
+            if (keyboard.lKey.wasPressedThisFrame) ToggleBass(DeckId.B);
+            if (keyboard.tabKey.wasPressedThisFrame) FocusDeck(_selected == DeckId.A ? DeckId.B : DeckId.A);
 
-            // Optional filter nudges: F/G deck A, H/J deck B (also [ ] and ; ').
+            if (keyboard.digit1Key.wasPressedThisFrame) LoadCrateSlot(0);
+            if (keyboard.digit2Key.wasPressedThisFrame) LoadCrateSlot(1);
+            if (keyboard.digit3Key.wasPressedThisFrame) LoadCrateSlot(2);
+            if (keyboard.digit4Key.wasPressedThisFrame) LoadCrateSlot(3);
+            if (keyboard.digit5Key.wasPressedThisFrame) LoadCrateSlot(4);
+            if (keyboard.digit6Key.wasPressedThisFrame) LoadCrateSlot(5);
+            if (keyboard.digit7Key.wasPressedThisFrame) LoadCrateSlot(6);
+            if (keyboard.digit8Key.wasPressedThisFrame) LoadCrateSlot(7);
+
+            bool precise = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
+            float seconds = Mathf.Clamp(UnityEngine.Time.unscaledDeltaTime, 0f, 0.05f);
+            float fader = seconds * (float)ConsoleVoice.KeyboardFaderRate(_mixer.Circuit, precise);
+            float filter = seconds * (precise ? 0.26f : 0.78f);
             if (_hud != null)
             {
-                if (keyboard.fKey.isPressed || keyboard.leftBracketKey.isPressed)
-                    _hud.NudgeFilterA(-0.02f);
-                if (keyboard.gKey.isPressed || keyboard.rightBracketKey.isPressed)
-                    _hud.NudgeFilterA(0.02f);
-                if (keyboard.hKey.isPressed || keyboard.semicolonKey.isPressed)
-                    _hud.NudgeFilterB(-0.02f);
-                if (keyboard.jKey.isPressed || keyboard.quoteKey.isPressed)
-                    _hud.NudgeFilterB(0.02f);
+                int dx = (keyboard.rightArrowKey.isPressed ? 1 : 0) - (keyboard.leftArrowKey.isPressed ? 1 : 0);
+                if (dx != 0) _hud.NudgeCrossfader(dx * fader);
+
+                if (keyboard.fKey.isPressed || keyboard.leftBracketKey.isPressed) _hud.NudgeFilterA(-filter);
+                if (keyboard.gKey.isPressed || keyboard.rightBracketKey.isPressed) _hud.NudgeFilterA(filter);
+                if (keyboard.hKey.isPressed || keyboard.semicolonKey.isPressed) _hud.NudgeFilterB(-filter);
+                if (keyboard.jKey.isPressed || keyboard.quoteKey.isPressed) _hud.NudgeFilterB(filter);
+            }
+
+            if (_deckLock == null) return;
+            DeckKit kit = _deckLock.Kit;
+            if (kit.Loop && keyboard.zKey.wasPressedThisFrame) ToggleLoop(DeckId.A);
+            if (kit.Loop && keyboard.mKey.wasPressedThisFrame) ToggleLoop(DeckId.B);
+            if (kit.Cue && keyboard.cKey.wasPressedThisFrame) CueWaitingDeck();
+            if (kit.HardCut && keyboard.xKey.wasPressedThisFrame) CutCrossfader();
+            if (kit.Stems)
+            {
+                if (keyboard.yKey.wasPressedThisFrame) SetPerc(_selected, _mixer.PercTrim(_selected) < 0.5d ? 1f : 0f);
+                if (keyboard.uKey.wasPressedThisFrame) SetMusic(_selected, _mixer.MusicTrim(_selected) < 0.5d ? 1f : 0f);
+                if (keyboard.iKey.wasPressedThisFrame) SetLine(_selected, _mixer.LineGain(_selected) < 0.5d ? 1f : 0f);
             }
         }
 
@@ -1254,14 +1257,16 @@ namespace DeckRogue.Audio
             snapshot.CrowdImpulse = _crowdImpulse;
             snapshot.Reaction = _impulseBeatsLeft > 0 ? _reaction : BoothReaction.None;
             snapshot.FeedbackSerial = _feedbackSerial;
-            DeckMixer.ProgramMix program = _mixer.DescribeProgram(!_paused && IsAudible(DeckId.A),
-                !_paused && IsAudible(DeckId.B), _time.Now);
+            DeckMixer.ProgramMix program = ReadProgram();
             snapshot.HasProgramMix = true;
             snapshot.ProgramBass = (float)program.Bass;
             snapshot.ProgramPerc = (float)program.Perc;
             snapshot.ProgramMusic = (float)program.Music;
             snapshot.ProgramBalance = (float)program.Balance;
             snapshot.ProgramLevel = (float)program.Level;
+            snapshot.Circuit = _mixer.Circuit;
+            snapshot.CircuitAmount = (float)program.CircuitAmount;
+            snapshot.WornConsole = ConsoleTitle(WornDeckId());
             snapshot.Crossfader = (float)_mixer.Crossfader;
             snapshot.MotionPhase = MotionPhaseOf(position);
             snapshot.FilterA = (float)_mixer.FilterAmount(DeckId.A);
@@ -1277,14 +1282,14 @@ namespace DeckRogue.Audio
             snapshot.Cue = _hallCue;
             snapshot.A.DimBassRim = false;
             snapshot.B.DimBassRim = false;
-            snapshot.DominantTrackId = DominantAudibleTrackId();
+            snapshot.DominantTrackId = DominantAudibleTrackId(program);
             if (_act1 != null && act1.Phase == RunPhase.Performing)
             {
                 int heads = _crowd.Heads;
                 snapshot.CrowdHeads = heads < 1 ? 1 : heads;
             }
 
-            snapshot.DominantBassHeard = DominantLowAudible();
+            snapshot.DominantBassHeard = DominantLowAudible(program);
             float fader = _mixer != null ? (float)_mixer.Crossfader : 0f;
             if (float.IsNaN(fader) || float.IsInfinity(fader))
                 fader = 0f;
@@ -1296,8 +1301,8 @@ namespace DeckRogue.Audio
             snapshot.BassClash = _mixer != null
                 && IsAudible(DeckId.A)
                 && IsAudible(DeckId.B)
-                && _mixer.StemGain(DeckId.A, StemId.Low) > 0.45d
-                && _mixer.StemGain(DeckId.B, StemId.Low) > 0.45d;
+                && program.A.AudibleLow > BassConflictDetector.Threshold
+                && program.B.AudibleLow > BassConflictDetector.Threshold;
             if (_envelopeNote.Length > 0
                 && (act1.Phase == RunPhase.Result || act1.Phase == RunPhase.FinalResult))
             {
@@ -1514,11 +1519,19 @@ namespace DeckRogue.Audio
                 return;
             float current = _mixer != null ? (float)_mixer.Crossfader : 0f;
             float target = current >= 0.5f ? 0f : 1f;
+            DeckId incoming = target > 0.5f ? DeckId.B : DeckId.A;
+            if (!IsAudible(incoming) || (_mixer.IsBassKilled(incoming)
+                && _mixer.PercTrim(incoming) <= 0.01d && _mixer.MusicTrim(incoming) <= 0.01d)
+                || _mixer.LineGain(incoming) <= 0.075d)
+            {
+                SetMessage(Locale.Pick("Start and open the other deck before CUT.", "Перед CUT запусти и открой другую деку."));
+                return;
+            }
             if (_hud != null)
                 _hud.SetCrossfader(target);
             if (_mixer != null && System.Math.Abs(_mixer.Crossfader - target) > 0.001d)
                 ApplyCrossfader(target);
-            _mixer.TriggerCut(target > 0.5f ? DeckId.B : DeckId.A, _time.Now, _clock.BeatDuration);
+            _mixer.TriggerCut(incoming, _time.Now, _clock.BeatDuration);
             PushGains();
             _coachHardCut = true;
         }
@@ -1528,12 +1541,13 @@ namespace DeckRogue.Audio
         {
             if (!_ready || _paused || _deckLock == null || !_deckLock.Kit.Filter)
                 return false;
+            bool live = IsDeckHeard(deck);
             NoteDeckTouched();
             if (!_mixer.TryApply(MixerCommand.Filter(++_commandId, deck, amount)))
                 return false;
             if (amount > 0.04f)
                 _coachFilterMoved = true;
-            PushDeck(deck);
+            PushGains();
             return true;
         }
 
@@ -1542,12 +1556,13 @@ namespace DeckRogue.Audio
         {
             if (!_ready || _paused || _deckLock == null || !_deckLock.Kit.Stems)
                 return false;
+            bool live = IsDeckHeard(deck);
             NoteDeckTouched();
             if (!_mixer.TryApply(MixerCommand.PercGain(++_commandId, deck, gain)))
                 return false;
-            if (System.Math.Abs(gain - 1f) > 0.04f)
+            if (live && System.Math.Abs(gain - 1f) > 0.04f)
                 _coachStemsMoved = true;
-            PushDeck(deck);
+            PushGains();
             return true;
         }
 
@@ -1556,12 +1571,13 @@ namespace DeckRogue.Audio
         {
             if (!_ready || _paused || _deckLock == null || !_deckLock.Kit.Stems)
                 return false;
+            bool live = IsDeckHeard(deck);
             NoteDeckTouched();
             if (!_mixer.TryApply(MixerCommand.MusicGain(++_commandId, deck, gain)))
                 return false;
-            if (System.Math.Abs(gain - 1f) > 0.04f)
+            if (live && System.Math.Abs(gain - 1f) > 0.04f)
                 _coachStemsMoved = true;
-            PushDeck(deck);
+            PushGains();
             return true;
         }
 
@@ -1570,12 +1586,13 @@ namespace DeckRogue.Audio
         {
             if (!_ready || _paused || _deckLock == null || !_deckLock.Kit.Stems)
                 return false;
+            bool live = IsDeckHeard(deck);
             NoteDeckTouched();
             if (!_mixer.TryApply(MixerCommand.LineGain(++_commandId, deck, gain)))
                 return false;
-            if (System.Math.Abs(gain - 1f) > 0.04f)
+            if (live && System.Math.Abs(gain - 1f) > 0.04f)
                 _coachStemsMoved = true;
-            PushDeck(deck);
+            PushGains();
             return true;
         }
 
@@ -1608,20 +1625,28 @@ namespace DeckRogue.Audio
                     + Locale.Pick(" bars, on a bar boundary.", " такта, на границе такта."));
         }
 
-        private void PushGains()
+        private DeckMixer.ProgramMix ReadProgram()
         {
-            PushDeck(DeckId.A);
-            PushDeck(DeckId.B);
+            double now = _time.Now;
+            double beat = (now - _clock.Origin) / _clock.BeatDuration;
+            return _mixer.DescribeProgram(!_paused && IsAudible(DeckId.A), !_paused && IsAudible(DeckId.B),
+                now, _backend.IsShortLoopActive(DeckId.A), _backend.IsShortLoopActive(DeckId.B),
+                beat - System.Math.Floor(beat));
         }
 
-        private void PushDeck(DeckId deck)
+        private void PushGains()
         {
-            _backend.SetDeckTarget(deck, (float)_mixer.DeckGain(deck));
-            double time = _time.Now;
-            _backend.SetStemTarget(deck, StemId.Low, (float)_mixer.ProgramTrim(deck, StemId.Low, time));
-            _backend.SetStemTarget(deck, StemId.Perc, (float)_mixer.ProgramTrim(deck, StemId.Perc, time));
-            _backend.SetStemTarget(deck, StemId.Music, (float)_mixer.ProgramTrim(deck, StemId.Music, time));
-            _backend.SetFilterAmount(deck, (float)_mixer.FilterAmount(deck));
+            DeckMixer.ProgramMix program = ReadProgram();
+            _backend.SetProgram(DeckId.A, program.A);
+            _backend.SetProgram(DeckId.B, program.B);
+        }
+
+        private void RefreshLoopBoundaries()
+        {
+            int a = _scheduler.GetLoopLengthBars(DeckId.A);
+            int b = _scheduler.GetLoopLengthBars(DeckId.B);
+            _wrappedA = _backend.TickLoop(DeckId.A, a < 8 ? a * _clock.BarDuration : 0d, _clock.BarDuration);
+            _wrappedB = _backend.TickLoop(DeckId.B, b < 8 ? b * _clock.BarDuration : 0d, _clock.BarDuration);
         }
 
         private void ReadScore()
@@ -1969,6 +1994,7 @@ namespace DeckRogue.Audio
                 return;
 
             _deckLock = RunDeckLock.ForVisit(save.Document, WornDeckId());
+            if (_coach == null) _coachGateChecked = false;
             if (_hud != null)
             {
                 _hud.ApplyDeckKit(_deckLock.Kit);
@@ -1984,6 +2010,15 @@ namespace DeckRogue.Audio
                 return;
             _act1.BindHands(_deckLock.Kit);
             _judge?.BindHands(_deckLock.Kit);
+            ApplyWornCircuit();
+        }
+
+        private void ApplyWornCircuit()
+        {
+            if (_mixer == null) return;
+            ConsoleCircuit next = ConsoleVoice.For(_deckLock != null ? _deckLock.DeckId : "");
+            if (next != _mixer.Circuit) _mixer.CancelArticulation();
+            _mixer.Circuit = next;
         }
 
         private void DestroyOverlayChild(string name)
@@ -2084,6 +2119,7 @@ namespace DeckRogue.Audio
                 ReturnToMainMenuFromPause);
             if (_act1 != null)
                 _pauseMenu.SetStatus(_act1.CaptureCheckpoint(WornDeckId()).PlaceLine());
+            _pauseMenu.SetHandsHelp(HandsHelp(_deckLock.Kit));
             BindConsoleMenu();
         }
 
@@ -2167,6 +2203,7 @@ namespace DeckRogue.Audio
                 _rack.Clear();
 
             _mixer = new DeckMixer();
+            ApplyWornCircuit();
             _selected = DeckId.A;
             _armed = DeckId.A;
             _consoleChosen = false;
@@ -2180,6 +2217,18 @@ namespace DeckRogue.Audio
             }
 
             PushGains();
+        }
+
+        private static string HandsHelp(DeckKit kit)
+        {
+            string help = Locale.Pick("Q/P play · A/L low · arrows blend · Shift fine",
+                "Q/P старт · A/L низ · стрелки сводят · Shift точнее");
+            if (kit.Filter) help += Locale.Pick(" · F/G,H/J filter", " · F/G,H/J фильтр");
+            if (kit.Stems) help += Locale.Pick("\nTab selects · Y/U/I drums/music/line", "\nTab дека · Y/U/I удар/музыка/линия");
+            if (kit.Loop) help += Locale.Pick(" · Z/M loop", " · Z/M петля");
+            if (kit.Cue) help += Locale.Pick(" · C cue", " · C кью");
+            if (kit.HardCut) help += Locale.Pick(" · X cut", " · X срез");
+            return help;
         }
 
         private void BindConsoleMenu()
@@ -2242,20 +2291,7 @@ namespace DeckRogue.Audio
             }
         }
 
-        private static string ConsoleTitle(string id)
-        {
-            if (id == DeckCatalog.FilterId)
-                return Locale.Pick("Cut", "Срез");
-            if (id == DeckCatalog.StemsId)
-                return Locale.Pick("Strips", "Полосы");
-            if (id == DeckCatalog.LoopId)
-                return Locale.Pick("Latch", "Засов");
-            if (id == DeckCatalog.CueId)
-                return Locale.Pick("Ear", "Ухо");
-            if (id == DeckCatalog.HardCutId)
-                return Locale.Pick("Knife", "Нож");
-            return Locale.Pick("Rough", "Черновая");
-        }
+        private static string ConsoleTitle(string id) => DeckCatalog.DisplayName(id);
 
         /// <summary>
         /// Writes the open night: club index, phase, and the deck worn in this run.
@@ -2307,29 +2343,23 @@ namespace DeckRogue.Audio
         /// Track id of the audible deck winning the fader. Same gain test as <see cref="Sample"/>.
         /// Empty when nothing is audible, or that deck has no record. Tie goes to B.
         /// </summary>
-        private string DominantAudibleTrackId()
+        private string DominantAudibleTrackId(DeckMixer.ProgramMix program)
         {
-            if (!TryProgramLead(out DeckId side)) return "";
+            if (!TryProgramLead(program, out DeckId side)) return "";
             TrackDefinition track = _rack.Loaded(side);
             return track == null ? "" : track.Id;
         }
 
-        private double ProgramWeight(DeckId side)
+        private static bool TryProgramLead(DeckMixer.ProgramMix program, out DeckId side)
         {
-            return FloorResponse.AudibleWeight(IsAudible(side), _mixer.DeckGain(side),
-                _mixer.StemGain(side, StemId.Low), _mixer.PercTrim(side), _mixer.MusicTrim(side));
-        }
-
-        private bool TryProgramLead(out DeckId side)
-        {
-            double a = ProgramWeight(DeckId.A), b = ProgramWeight(DeckId.B);
+            double a = program.A.Weight, b = program.B.Weight;
             side = b >= a ? DeckId.B : DeckId.A;
-            return !_paused && System.Math.Max(a, b) >= FloorResponse.MinimumProgramGain;
+            return System.Math.Max(a, b) >= FloorResponse.MinimumProgramGain;
         }
 
-        private bool DominantLowAudible()
+        private static bool DominantLowAudible(DeckMixer.ProgramMix program)
         {
-            return TryProgramLead(out DeckId side) && _mixer.StemGain(side, StemId.Low) > 0.02d;
+            return TryProgramLead(program, out DeckId side) && program.For(side).AudibleLow > 0.02d;
         }
 
         private MixSnapshot Sample()
@@ -2347,6 +2377,7 @@ namespace DeckRogue.Audio
             // MixerExpressionDetector, which scores a loop only when LoopBars != 8.
             int loopA = _scheduler.GetLoopLengthBars(DeckId.A);
             int loopB = _scheduler.GetLoopLengthBars(DeckId.B);
+            DeckMixer.ProgramMix program = ReadProgram();
             bool clubMatch = true;
             _roomKnows = false;
             if (_act1 != null)
@@ -2354,7 +2385,7 @@ namespace DeckRogue.Audio
                 string clubId = _act1.Readout.ClubId;
                 if (!string.IsNullOrEmpty(clubId))
                 {
-                    if (!TryProgramLead(out DeckId side))
+                    if (!TryProgramLead(program, out DeckId side))
                         clubMatch = false;
                     else
                     {
@@ -2370,10 +2401,10 @@ namespace DeckRogue.Audio
                 _paused,
                 audibleA,
                 audibleB,
-                audibleA ? _mixer.DeckGain(DeckId.A) : 0d,
-                audibleB ? _mixer.DeckGain(DeckId.B) : 0d,
-                audibleA ? _mixer.StemGain(DeckId.A, StemId.Low) : 0d,
-                audibleB ? _mixer.StemGain(DeckId.B, StemId.Low) : 0d,
+                program.A.Gain,
+                program.B.Gain,
+                program.A.AudibleLow,
+                program.B.AudibleLow,
                 trackA == null ? "" : trackA.Id,
                 trackB == null ? "" : trackB.Id,
                 clubMatch,
@@ -2389,8 +2420,10 @@ namespace DeckRogue.Audio
                 startB,
                 _mixer.LineGain(DeckId.A),
                 _mixer.LineGain(DeckId.B),
-                _backend.TickLoop(DeckId.A, loopA < 8 ? loopA * _clock.BarDuration : 0d, _clock.BarDuration),
-                _backend.TickLoop(DeckId.B, loopB < 8 ? loopB * _clock.BarDuration : 0d, _clock.BarDuration));
+                _wrappedA,
+                _wrappedB,
+                program.A,
+                program.B);
         }
 
         private bool IsDeckBHeard()
@@ -2400,9 +2433,7 @@ namespace DeckRogue.Audio
 
         private bool IsDeckHeard(DeckId deck)
         {
-            if (_mixer == null || !IsAudible(deck))
-                return false;
-            return _mixer.DeckGain(deck) >= DeckActionDetector.AudibleGain;
+            return _mixer != null && ReadProgram().For(deck).Weight >= DeckActionDetector.AudibleGain;
         }
 
         private bool IsAudible(DeckId deck)
